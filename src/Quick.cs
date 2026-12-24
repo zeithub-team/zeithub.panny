@@ -342,6 +342,7 @@ public sealed class TrayPanel : Flyout
     static void Open(App a)
     {
         if (Path.GetFileName(a.Exe).Equals("SecurityHealthSystray.exe", StringComparison.OrdinalIgnoreCase)) { WindowList.Launch(new DockItem { Path = "windowsdefender:", Name = a.Name }); return; }
+        if (WindowList.Signal(a.Exe, a.Pids)) return;
         if (WindowList.Get().FirstOrDefault(w => string.Equals(w.Exe, a.Exe, StringComparison.OrdinalIgnoreCase)) is { } w) WindowList.Activate(w.Handle);
         else WindowList.Launch(new DockItem { Path = Shell(a) ?? a.Exe, Name = a.Name });
     }
@@ -359,7 +360,7 @@ public sealed class TrayPanel : Flyout
     void End(App a)
     {
         Hold = true;
-        var ok = MessageBox.Show(this, Loc.T($"Завершить «{a.Name}»? Несохранённое в этой программе пропадёт.", $"End \"{a.Name}\"? Unsaved work in it will be lost."), "zeithub.panny", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+        var ok = Dialog.Ask(this, Loc.T($"Завершить «{a.Name}»?", $"End \"{a.Name}\"?"), Loc.T("Несохранённое в этой программе пропадёт.", "Unsaved work in it will be lost."), Loc.T("Завершить", "End"));
         Hold = false;
         if (!ok) return;
         foreach (var id in a.Pids)

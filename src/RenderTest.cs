@@ -307,6 +307,21 @@ static class RenderTest
                 w.Close();
             }
         }
+        foreach (var light in new[] { false, true })
+            foreach (var yes in new[] { true, false })
+            {
+                App.ApplyTheme(light);
+                var tm = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                tm.Tick += (_, _) =>
+                {
+                    tm.Stop(); var w = Application.Current.Windows.OfType<Dialog>().First();
+                    Save((Visual)w.Content, w.ActualWidth, w.ActualHeight, Path.Combine(dir, $"dialog-{(light ? "l" : "d")}.png"), true);
+                    Press(w, yes ? Loc.T("Завершить", "End") : Loc.T("Отмена", "Cancel"));
+                };
+                tm.Start();
+                log.Add($"dialog {yes}: " + Dialog.Ask(null, Loc.T("Завершить «Настройки NVIDIA»?", "End \"NVIDIA settings\"?"), Loc.T("Несохранённое в этой программе пропадёт.", "Unsaved work in it will be lost."), Loc.T("Завершить", "End")));
+            }
+        log.Add("signal, other program: " + WindowList.Signal(@"C:\x\notepad.exe", []));
         var p = Quick.Open(Quick.Power, at, c); p.Show(); Pump(400);
         Press(p, Quick.Title(Quick.Restart)); log.Add("restart asks first: " + (asked.Count == 0));
         Press(p, Loc.T("Отмена", "Cancel")); log.Add("cancel goes back: " + (asked.Count == 0 && All<System.Windows.Controls.Button>(p).Count() == 5));

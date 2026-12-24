@@ -128,7 +128,7 @@ public sealed class SettingsWindow : Window
 
     void Reset()
     {
-        if (MessageBox.Show(this, T("Вернуть все настройки к исходным? Элементы дока останутся.", "Put all settings back to defaults? The items stay."), "zeithub.panny", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (!Dialog.Ask(this, T("Вернуть исходные настройки?", "Reset all settings?"), T("Элементы дока останутся.", "The items of the dock stay."), T("Сбросить", "Reset"))) return;
         _c.Reset();
         Changed();
         if (IsLoaded) Rebuild();

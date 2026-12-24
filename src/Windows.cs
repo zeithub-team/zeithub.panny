@@ -84,8 +84,27 @@ public static class WindowList
 
     public static void Activate(IntPtr h)
     {
-        if (Native.IsIconic(h)) Native.ShowWindowAsync(h, 9);
+        // Windows does not let us restore the window of a program that runs as administrator, the Alt+Tab way still can
+        if (Native.IsIconic(h) && !Native.ShowWindowAsync(h, 9))
+        {
+            Native.GetWindowThreadProcessId(h, out var pid);
+            if (!Signal(Native.Process(pid).exe, [pid])) Native.SwitchToThisWindow(h, true);
+            return;
+        }
         Native.SetForegroundWindow(h);
+    }
+
+    /// <summary>grunner runs as administrator and listens for this: it shows its window, also from the tray, with no UAC question.</summary>
+    public static bool Signal(string? exe, IEnumerable<uint> pids)
+    {
+        if (!string.Equals(Path.GetFileName(exe), "zeithub.grunner.exe", StringComparison.OrdinalIgnoreCase)) return false;
+        try
+        {
+            using var show = EventWaitHandleAcl.OpenExisting(@"Local\zeithub.grunner.show", System.Security.AccessControl.EventWaitHandleRights.Modify);
+            foreach (var p in pids) Native.AllowSetForegroundWindow(p);
+            return show.Set();
+        }
+        catch (Exception e) when (e is WaitHandleCannotBeOpenedException or UnauthorizedAccessException or IOException) { return false; }
     }
 
     public static void Minimize(IntPtr h) => Native.ShowWindowAsync(h, 6);

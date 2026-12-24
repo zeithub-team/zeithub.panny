@@ -114,7 +114,7 @@ public partial class App : Application
         {
             // owned by the dock, which is above all windows: the question must not open behind something
             Native.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(d).Handle);
-            if (MessageBox.Show(d, Loc.T($"Удалить «{NameOf(d)}»? Программы и файлы останутся на месте.", $"Delete \"{NameOf(d)}\"? Programs and files stay where they are."), "zeithub.panny", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            if (!Dialog.Ask(d, Loc.T($"Удалить «{NameOf(d)}»?", $"Delete \"{NameOf(d)}\"?"), Loc.T("Программы и файлы останутся на месте.", "Programs and files stay where they are."), Loc.T("Удалить", "Delete"))) return;
         }
         bool settings = _settings != null;
         _settings?.Close(); // it saves on closing, so before the file goes
@@ -272,5 +272,5 @@ public partial class App : Application
         try { File.AppendAllText(Path.Combine(Config.Dir, "log.txt"), $"{DateTime.Now:s} {e}\n"); } catch (IOException) { }
     }
 
-    public static void Error(string text) => MessageBox.Show(text, "zeithub.panny", MessageBoxButton.OK, MessageBoxImage.Warning);
+    public static void Error(string text) => Dialog.Tell(text);
 }
