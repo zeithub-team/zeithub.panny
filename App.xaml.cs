@@ -148,7 +148,10 @@ public partial class App : Application
         // "--quit" lets an installer or a script close the dock properly
         var quit = new EventWaitHandle(false, EventResetMode.AutoReset, id + ".quit");
         bool leave = e.Args.Contains("--quit");
-        if (!first || leave) { if (!first) (leave ? quit : call).Set(); Shutdown(); return; }
+        // "--show" brings hidden docks back
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, id + ".unhide");
+        if (!first || leave) { if (!first) (leave ? quit : e.Args.Contains("--show") ? show : call).Set(); Shutdown(); return; }
+        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => Dispatcher.BeginInvoke(() => ToggleAll(true)), null, -1, false);
         ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => Dispatcher.BeginInvoke(() => Shutdown()), null, -1, false);
         ThreadPool.RegisterWaitForSingleObject(call, (_, _) => Dispatcher.BeginInvoke(() => OpenSettings()), null, -1, false);
 
@@ -171,6 +174,12 @@ public partial class App : Application
             return;
         }
         ApplyTheme(cfg.Light);
+        if (Array.IndexOf(e.Args, "--quick") is >= 0 and var qu)
+        {
+            try { RenderTest.Panels(e.Args[qu + 1], cfg); } catch (Exception x) { Log(x); }
+            Shutdown();
+            return;
+        }
         if (Array.IndexOf(e.Args, "--render") is >= 0 and var r)
         {
             try { RenderTest.Run(e.Args[r + 1], cfg); } catch (Exception x) { Log(x); }
@@ -185,6 +194,7 @@ public partial class App : Application
         if (e.Args.Contains("--organize")) Docks[0].Organize();
         if (e.Args.Contains("--running")) Docks[0].ShowRunning();
         Docks.ForEach(d => d.Show());
+        if (!e.Args.Contains("--config")) DesktopMenu.Set(cfg.DesktopMenu);
 
         using var ico = GetResourceStream(new Uri("Assets/panny.ico", UriKind.Relative)).Stream;
         _tray = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(ico, Forms.SystemInformation.SmallIconSize), Text = "zeithub.panny", Visible = true };

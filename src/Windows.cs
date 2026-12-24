@@ -18,7 +18,7 @@ public sealed class Target
     public static Target Of(DockItem i)
     {
         var t = new Target();
-        if (i.Kind != ItemKind.App || i.Path.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return t;
+        if (i.Kind != ItemKind.App || Quick.Is(i.Path) || i.Path.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return t;
         if (Entry.Opens(i.Path)) { t.Folder = i.Path; return t; }
         if (i.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { t.Exe = i.Path; t.HasArgs = i.Args != ""; return t; }
         if (!i.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && !i.Path.StartsWith("shell:AppsFolder", StringComparison.OrdinalIgnoreCase)) return t;

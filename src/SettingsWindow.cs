@@ -276,7 +276,8 @@ public sealed class SettingsWindow : Window
         Toggle(T("Запретить перетаскивание", "Lock the items"), null, () => _c.Locked, v => _c.Locked = v);
         Section(T("Программа", "Program"));
         Toggle(T("Запускать вместе с Windows", "Start with Windows"), null, () => Config.AutoStart, v => Config.AutoStart = v);
-        Choice(T("Язык", "Language"), [("", T("Авто", "Auto")), ("ru", "Русский"), ("en", "English")], () => _c.Lang, v => { _c.Lang = v; Loc.Set(v); App.Share(_dock); Dispatcher.BeginInvoke(() => App.ReopenSettings()); });
+        Toggle(T("Пункт в меню рабочего стола", "Entry in the desktop menu"), T("Правая кнопка на рабочем столе; в Windows 11 — под «Показать дополнительные параметры»", "Right click on the desktop; in Windows 11 it is under \"Show more options\""), () => _c.DesktopMenu, v => { _c.DesktopMenu = v; DesktopMenu.Set(v); });
+        Choice(T("Язык", "Language"), [("", T("Авто", "Auto")), ("ru", "Русский"), ("en", "English")], () => _c.Lang, v => { _c.Lang = v; Loc.Set(v); DesktopMenu.Set(_c.DesktopMenu); App.Share(_dock); Dispatcher.BeginInvoke(() => App.ReopenSettings()); });
     }
 
     void Items()
@@ -311,6 +312,12 @@ public sealed class SettingsWindow : Window
             m.IsOpen = true;
         };
         Buttons(add);
+        Section(T("Звук, фон и питание", "Sound, background and power"));
+        void Own(string id, string? hint) => Toggle(Quick.Title(id), hint, () => _dock.HasQuick(id), v => { _dock.SetQuick(id, v); Dispatcher.BeginInvoke(DispatcherPriority.Background, Rebuild); });
+        Own(Quick.SoundId, T("Громкость, устройства, программы и микрофон; колесо над значком меняет громкость", "Volume, devices, programs and the microphone; the wheel over the icon changes the volume"));
+        Own(Quick.Tray, T("Программы, которые прячутся у часов", "Programs that hide next to the clock"));
+        Own(Quick.Power, T("Всё сразу: блокировка, сон, выход, перезагрузка, выключение", "All at once: lock, sleep, sign out, restart, shut down"));
+        Own(Quick.Off, null); Own(Quick.Restart, null); Own(Quick.Sleep, null);
     }
 
     void Buttons(params Button[] b)

@@ -47,7 +47,7 @@ static class RenderTest
             {
                 var s = new Slot(i) { Target = Target.Of(i) };
                 v.Slots.Add(s);
-                if (i.Kind != ItemKind.Separator) Icons.Load(new IconRequest(s.Target.Folder ?? i.Path, i.Icon, i.Kind == ItemKind.RecycleBin ? "bin-full" : s.Target.Folder != null ? (Entry.Look(s.Target.Folder, c) is "folder" && c.FolderLook == FolderLook.Preview ? "preview" : Entry.Look(s.Target.Folder, c)) : s.Target.Exe?.EndsWith("explorer.exe", StringComparison.OrdinalIgnoreCase) == true ? "explorer" : "", c.EvenIcons, c.Shape, c.Light), x => s.Icon = x);
+                if (i.Kind != ItemKind.Separator) Icons.Load(new IconRequest(s.Target.Folder ?? i.Path, i.Icon, Quick.Is(i.Path) ? Quick.Look(i.Path, false) : i.Kind == ItemKind.RecycleBin ? "bin-full" : s.Target.Folder != null ? (Entry.Look(s.Target.Folder, c) is "folder" && c.FolderLook == FolderLook.Preview ? "preview" : Entry.Look(s.Target.Folder, c)) : s.Target.Exe?.EndsWith("explorer.exe", StringComparison.OrdinalIgnoreCase) == true ? "explorer" : "", c.EvenIcons, c.Shape, c.Light), x => s.Icon = x);
             }
             foreach (var w in WindowList.Get()) if (v.Slots.FirstOrDefault(s => s.Target.SameId(w) || s.Target.SameExe(w)) is { } m) m.Windows.Add(w);
             for (int n = 0; n < 60 && v.Slots.Any(s => s.Icon == null && s.Item.Kind != ItemKind.Separator); n++) Pump(25);
@@ -275,6 +275,54 @@ static class RenderTest
         App.RemoveDock(App.Docks[0], false);
         Check("the last one stays", App.Docks.Count == 1 && App.Configs.Count == 1 && Config.LoadAll().Count == 1);
         File.WriteAllLines(file, log);
+    }
+
+    /// <summary>--quick DIR: the sound, background and power windows; nothing is really switched off. Run it on a separate desktop only.</summary>
+    public static void Panels(string dir, Config c)
+    {
+        Directory.CreateDirectory(dir);
+        var log = new List<string>();
+        var asked = new List<string>();
+        Quick.Instead = asked.Add;
+        IEnumerable<T> All<T>(DependencyObject o) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var x = VisualTreeHelper.GetChild(o, i); if (x is T t) yield return t; foreach (var y in All<T>(x)) yield return y; }
+        }
+        void Press(Window w, string name)
+        {
+            var b = All<System.Windows.Controls.Button>(w).First(b => b.Content as string == name || System.Windows.Automation.AutomationProperties.GetName(b) == name);
+            b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump(250);
+        }
+        var at = new RECT { Left = 900, Right = 950, Top = 980, Bottom = 1030 };
+        foreach (var light in new[] { false, true })
+        {
+            c.Theme = light ? ThemeMode.Light : ThemeMode.Dark;
+            App.ApplyTheme(light);
+            foreach (var id in new[] { Quick.SoundId, Quick.Tray, Quick.Power, Quick.Off })
+            {
+                var w = Quick.Open(id, at, c);
+                w.Show(); Pump(1500);
+                log.Add($"{id} {w.ActualWidth}x{w.ActualHeight} buttons={All<System.Windows.Controls.Button>(w).Count()}");
+                Save((Visual)w.Content, w.ActualWidth, w.ActualHeight, Path.Combine(dir, $"{id[6..]}-{(light ? "l" : "d")}.png"), true);
+                w.Close();
+            }
+        }
+        var p = Quick.Open(Quick.Power, at, c); p.Show(); Pump(400);
+        Press(p, Quick.Title(Quick.Restart)); log.Add("restart asks first: " + (asked.Count == 0));
+        Press(p, Loc.T("Отмена", "Cancel")); log.Add("cancel goes back: " + (asked.Count == 0 && All<System.Windows.Controls.Button>(p).Count() == 5));
+        Press(p, Quick.Title(Quick.Restart)); Press(p, Quick.Title(Quick.Restart)); log.Add("then does it: " + string.Join(",", asked));
+        log.Add("devices: " + Sound.Devices().Count + " mics: " + Sound.Devices(true).Count + " volume: " + Sound.Volume()?.Level + " programs: " + string.Join(", ", Sound.Programs().Select(x => x.Name + " " + x.Level)));
+        log.Add("background: " + string.Join(", ", TrayPanel.Read().Select(x => x.Name)));
+        // the same value back: nothing audible changes
+        if (Sound.Volume() is { } v) { int l = v.Level; v.Level = l; log.Add("volume can be set: " + (v.Level == l)); }
+        var d = new DockWindow(c); int n = d.Pinned.Count;
+        foreach (var id in Quick.Items) d.SetQuick(id, true);
+        Pump(600);
+        log.Add("added: " + (d.Pinned.Count - n) + " saved: " + Config.LoadAll()[0].Items.Count(i => Quick.Is(i.Path)));
+        foreach (var id in Quick.Items) d.SetQuick(id, false);
+        log.Add("removed: " + (d.Pinned.Count == n));
+        foreach (var id in Quick.Items) d.SetQuick(id, true);
+        File.WriteAllLines(Path.Combine(dir, "log.txt"), log);
     }
 
     static System.Windows.Controls.UIElementCollection? Find(FolderStack w) =>

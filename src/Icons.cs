@@ -279,12 +279,38 @@ static class Drawn
             if (name == "more") foreach (var x in new[] { 68, 128, 188 }) dc.DrawEllipse(G("#8FA3B8", "#6B8096"), null, new Point(x, 128), 21, 21);
             else if (name == "desktop") Desktop(dc);
             else if (name == "apps") Apps(dc);
+            else if (Sign(dc, name)) { }
             else if (name.StartsWith("bin")) Bin(dc, name == "bin-full"); else Folder(dc, name == "explorer");
         }
         var t = new RenderTargetBitmap(256, 256, 96, 96, PixelFormats.Pbgra32);
         t.Render(v);
         t.Freeze();
         return t;
+    }
+
+    /// <summary>White signs on coloured tiles: sound, background programs, power.</summary>
+    static bool Sign(DrawingContext dc, string name)
+    {
+        (string a, string b, string lines, string solid)? s = name switch
+        {
+            "sound" => ("#4DB6FF", "#2F6BE8", "M168,98 Q186,128 168,158 M194,74 Q228,128 194,182", "M56,104 H88 L136,64 V192 L88,152 H56 Z"),
+            "sound-off" => ("#8794A6", "#5B6779", "M168,104 L216,152 M216,104 L168,152", "M56,104 H88 L136,64 V192 L88,152 H56 Z"),
+            "mic" => ("#4DB6FF", "#2F6BE8", "M72,120 Q72,176 128,176 Q184,176 184,120 M128,176 V212 M96,212 H160", "M128,40 Q156,40 156,68 V120 Q156,148 128,148 Q100,148 100,120 V68 Q100,40 128,40 Z"),
+            "mic-off" => ("#8794A6", "#5B6779", "M72,120 Q72,176 128,176 Q184,176 184,120 M128,176 V212 M96,212 H160 M56,48 L200,204", "M128,40 Q156,40 156,68 V120 Q156,148 128,148 Q100,148 100,120 V68 Q100,40 128,40 Z"),
+            "tray" => ("#A07BFF", "#6A48E0", "M64,152 L128,88 L192,152", "M64,180 H192 V196 H64 Z"),
+            "power" => ("#66758A", "#3A4555", "M92,76 A70,70 0 1 0 164,76 M128,48 V128", ""),
+            "shutdown" => ("#FF7A6B", "#E03E48", "M92,76 A70,70 0 1 0 164,76 M128,48 V128", ""),
+            "restart" => ("#FFB648", "#F0821E", "M188,100 A70,70 0 1 0 198,140", "M206,56 V114 H148 Z"),
+            "sleep" => ("#7C8CFF", "#4A52D6", "", "M150,52 A80,80 0 1 0 206,160 A66,66 0 0 1 150,52 Z"),
+            "signout" => ("#5FD39A", "#27A06B", "M128,60 H76 V196 H128 M116,128 H200 M168,94 L202,128 L168,162", ""),
+            "lock" => ("#8FA3B8", "#5F7389", "M92,116 V88 A36,36 0 0 1 164,88 V116", "M72,116 H184 V200 H72 Z"),
+            _ => null
+        };
+        if (s is not { } x) return false;
+        dc.DrawRoundedRectangle(G(x.a, x.b), null, new Rect(0, 0, 256, 256), 56, 56);
+        if (x.solid != "") dc.DrawGeometry(Brushes.White, new Pen(Brushes.White, 10) { LineJoin = PenLineJoin.Round }, P(x.solid));
+        if (x.lines != "") dc.DrawGeometry(null, new Pen(Brushes.White, 20) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, P(x.lines));
+        return true;
     }
 
     static void Desktop(DrawingContext dc)

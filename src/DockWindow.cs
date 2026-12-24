@@ -21,9 +21,9 @@ public sealed class DockWindow : Window
     RECT _win, _screen;          // physical pixels
     double _scale = 1;
     int _tick;
-    bool _menuOpen, _fullscreen, _shown = true, _overlap, _binFull;
+    bool _menuOpen, _fullscreen, _shown = true, _overlap, _binFull, _muted;
     long _leftAt;
-    FolderStack? _stack;
+    Window? _stack;
     Slot? _stackSlot;
     object _iconLook;
     long _outAt;
@@ -124,6 +124,7 @@ public sealed class DockWindow : Window
             case 0x208:
                 if (_view.At(ToView(Native.Cursor())) is { } s && s.Item.Kind == ItemKind.App)
                 {
+                    if (Quick.Is(s.Item.Path)) { if (s.Item.Path == Quick.SoundId) Mute(s); handled = true; break; }
                     if (Cfg.Middle == MiddleClick.NewWindow) Start(s);
                     else if (Cfg.Middle == MiddleClick.Close) s.Windows.ForEach(x => WindowList.Close(x.Handle));
                 } handled = true; break;
@@ -131,6 +132,7 @@ public sealed class DockWindow : Window
                 App.ToggleAll(_view.WantHidden);
                 handled = true;
                 break;
+            case 0x20A when _view.Hover is { } v && v.Item.Path == Quick.SoundId: Louder(v, (short)((long)w >> 16) > 0 ? 2 : -2); handled = true; break;
             case 0x20A: if (Cfg.Wheel && _view.Hover is { Windows.Count: > 1 } c) Cycle(c); handled = true; break;
         }
         return IntPtr.Zero;
@@ -151,7 +153,7 @@ public sealed class DockWindow : Window
         if (s.Item.Kind == ItemKind.Separator) return;
         var exe = s.Target.Exe is { } x ? Path.GetFileNameWithoutExtension(x) : "";
         bool explorer = exe.Equals("explorer", StringComparison.OrdinalIgnoreCase);
-        var own = Programs.Is(s.Target.Folder) ? Entry.Look(s.Target.Folder!, Cfg) : !Cfg.OwnIcons ? "" : s.Item.Kind == ItemKind.RecycleBin ? (_binFull ? "bin-full" : "bin") : Entry.IsDesktop(s.Target.Folder) ? "desktop" : s.Target.Folder == Entry.Computer ? "" : s.Target.Folder != null ? (Cfg.FolderLook == FolderLook.Preview ? "preview" : "folder") : explorer ? "explorer" : "";
+        var own = Quick.Is(s.Item.Path) ? Quick.Look(s.Item.Path, _muted) : Programs.Is(s.Target.Folder) ? Entry.Look(s.Target.Folder!, Cfg) : !Cfg.OwnIcons ? "" : s.Item.Kind == ItemKind.RecycleBin ? (_binFull ? "bin-full" : "bin") : Entry.IsDesktop(s.Target.Folder) ? "desktop" : s.Target.Folder == Entry.Computer ? "" : s.Target.Folder != null ? (Cfg.FolderLook == FolderLook.Preview ? "preview" : "folder") : explorer ? "explorer" : "";
         string[] names = s.Item.Kind == ItemKind.RecycleBin ? (_binFull ? ["trash-full", "recycle-bin-full", "trash", "bin"] : ["trash", "recycle-bin", "bin"])
             : Entry.IsDesktop(s.Target.Folder) ? ["desktop", "user-desktop"] : s.Target.Folder == Entry.Computer ? ["computer", "this-pc", "my-computer"] : s.Target.Folder != null ? [s.Item.Name, "folder"] : explorer ? ["explorer", "file-explorer", "finder"] : [s.Item.Name, exe];
         Icons.Load(new IconRequest(s.Target.Folder ?? s.Item.Path, s.Item.Icon, own, Cfg.EvenIcons, Cfg.Shape, Cfg.Light, Cfg.Pack, names, true), i => { if (i != null) s.Icon = i; _view.Wake(); });
@@ -447,6 +449,17 @@ public sealed class DockWindow : Window
             bool f = Native.RecycleBinFull();
             if (f != _binFull) { _binFull = f; LoadIcon(bin); }
         }
+        if (_tick % 40 == 11 && _view.Slots.FirstOrDefault(s => s.Item.Path == Quick.SoundId) is { } snd)
+        {
+            bool off = Sound.Volume()?.Muted == true;
+            if (off != _muted) { _muted = off; LoadIcon(snd); }
+        }
+        if (_levelAt != 0 && Environment.TickCount64 - _levelAt > 1500)
+        {
+            _levelAt = 0;
+            foreach (var s in _view.Slots) if (s.Item.Path == Quick.SoundId) s.Badge = 0;
+            _view.Wake();
+        }
         if (_tick % 40 == 20 && Cfg.FolderLook == FolderLook.Preview)
             foreach (var s in _view.Slots)
                 if (s.Target.Folder is { } d && !d.StartsWith(@"\\")) // not over the network
@@ -509,10 +522,47 @@ public sealed class DockWindow : Window
         _view.Wake();
     }
 
+    // ---- sound, background programs, power ----
+
+    long _levelAt;
+
+    /// <summary>The wheel over the sound icon; the new level shows on it for a moment.</summary>
+    void Louder(Slot s, int by)
+    {
+        if (Sound.Volume() is not { } v) return;
+        if (by > 0 && v.Muted) Mute(s);
+        v.Level += by;
+        s.Badge = v.Level; _levelAt = Environment.TickCount64;
+        _view.Wake();
+    }
+
+    void Mute(Slot s)
+    {
+        if (Sound.Volume() is not { } v) return;
+        _muted = v.Muted = !v.Muted;
+        LoadIcon(s);
+    }
+
+    void OpenQuick(Slot s)
+    {
+        if (s.Item.Path == Quick.Lock || s.Item.Path == Quick.Sleep) { Quick.Do(s.Item.Path); return; }
+        Show(s, a => Quick.Open(s.Item.Path, a, Cfg));
+    }
+
+    public bool HasQuick(string id) => Has(id);
+
+    /// <summary>Put one of these into the dock or take it out.</summary>
+    public void SetQuick(string id, bool on)
+    {
+        if (on == Has(id)) return;
+        if (on) Add(Quick.Item(id)); else foreach (var s in Pinned.Where(s => s.Item.Path == id)) Remove(s);
+    }
+
     // ---- clicks ----
 
     void Start(Slot s)
     {
+        if (Quick.Is(s.Item.Path)) { OpenQuick(s); return; }
         if (Cfg.Bounce) s.Bounce = 0;
         _view.Wake();
         WindowList.Launch(s.Item);
@@ -526,6 +576,7 @@ public sealed class DockWindow : Window
             _stack.Close();
             if (same) return;
         }
+        if (Quick.Is(s.Item.Path)) { Collapse(); OpenQuick(s); return; }
         if (s.Parent is { } from && Programs.Is(s.Target.Folder)) { Collapse(); OpenStack(from, s.Target.Folder!, FolderView.Grid); return; }
         if (s.Parent != null) { Collapse(); if (s.Window != IntPtr.Zero) WindowList.Activate(s.Window); else WindowList.Launch(s.Item); return; }
         var view = s.Item.View ?? Cfg.FolderView;
@@ -582,13 +633,15 @@ public sealed class DockWindow : Window
     /// <summary>The icon of the open folder closes it on its own, when the button is released.</summary>
     void CloseStack(Slot? unless) { if (_stack != null && _stackSlot != unless) _stack.Close(); }
 
-    void OpenStack(Slot s, string folder, FolderView view)
+    void OpenStack(Slot s, string folder, FolderView view) => Show(s, a => new FolderStack(folder, a, Cfg, view));
+
+    void Show(Slot s, Func<RECT, Window> make)
     {
         var r = s.Drawn;
         int X(double v) => _win.Left + (int)(v * _scale);
         int Y(double v) => _win.Top + (int)(v * _scale);
         _stackSlot = s;
-        _stack = new FolderStack(folder, new RECT { Left = X(r.Left), Right = X(r.Right), Top = Y(r.Top), Bottom = Y(r.Bottom) }, Cfg, view);
+        _stack = make(new RECT { Left = X(r.Left), Right = X(r.Right), Top = Y(r.Top), Bottom = Y(r.Bottom) });
         _stack.Closed += (_, _) => { _stack = null; _view.Wake(); };
         _stack.Show();
     }
@@ -882,6 +935,12 @@ public sealed class DockWindow : Window
                 e.IsEnabled = Native.RecycleBinFull();
                 m.Items.Add(e);
             }
+            else if (Quick.Is(s.Item.Path))
+            {
+                m.Items.Add(Item(Quick.Asks(s.Item.Path) ? s.Item.Name + "…" : s.Item.Path is Quick.Sleep or Quick.Lock ? s.Item.Name : Loc.T("Открыть", "Open"), () => Start(s)));
+                if (s.Item.Path == Quick.SoundId && Sound.Volume() is { } v) m.Items.Add(Item(Loc.T("Без звука", "Mute"), () => Mute(s), v.Muted));
+                if (s.Item.Path == Quick.Tray) m.Items.Add(Item(Loc.T("Значки Windows", "Windows icons"), Native.OpenTray));
+            }
             else
             {
                 if (s.Target.Folder is { } dir) m.Items.Add(Item(Loc.T("Открыть в Проводнике", "Open in Explorer"), () => Process.Start("explorer.exe", $"\"{dir}\"")));
@@ -892,7 +951,7 @@ public sealed class DockWindow : Window
                 if (s.Windows.Count > 0)
                     m.Items.Add(Item(s.Windows.Count == 1 ? Loc.T("Закрыть окно", "Close window") : Loc.T("Закрыть все окна", "Close all windows"), () => s.Windows.ForEach(w => WindowList.Close(w.Handle))));
             }
-            if (s.Item.Kind == ItemKind.App && !s.Item.Path.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            if (s.Item.Kind == ItemKind.App && !Quick.Is(s.Item.Path) && !s.Item.Path.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 m.Items.Add(Item(Loc.T("Меню Windows…", "Windows menu…"), () => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => ShowShellMenu(s, false))));
             Line();
             if (!s.Pinned) m.Items.Add(Item(Loc.T("Оставить в доке", "Keep in dock"), () => Pin(s)));
@@ -987,6 +1046,9 @@ public sealed class DockWindow : Window
         var places = new MenuItem { Header = Loc.T("Системное", "System") };
         foreach (var p in Places()) places.Items.Add(Item(p.Name, () => Add(p)));
         to.Add(places);
+        var quick = new MenuItem { Header = Loc.T("Звук, фон, питание", "Sound, background, power") };
+        foreach (var id in Quick.Items) quick.Items.Add(Item(Quick.Title(id), () => SetQuick(id, !Has(id)), Has(id)));
+        to.Add(quick);
         to.Add(Has(Running.Path) ? Item(Loc.T("Запущенные программы значками, а не папкой", "Running programs as icons, not a folder"), ShowRunning) : Item(Loc.T("Запущенные программы одной папкой", "Running programs in one folder"), AddRunning));
         var apps = new MenuItem { Header = Loc.T("Программы по категориям", "Programs by category") };
         apps.Items.Add(Item(Loc.T("Добавить всё сразу", "Add them all"), AddPrograms));

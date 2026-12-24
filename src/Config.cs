@@ -47,7 +47,7 @@ public class Config
     [JsonIgnore] public string Title => Name != "" ? Name : Loc.T("Док ", "Dock ") + (First ? "1" : System.IO.Path.GetFileNameWithoutExtension(FilePath).Replace("dock-", ""));
 
     /// <summary>These belong to the whole program, not to one dock.</summary>
-    static readonly string[] Shared = [nameof(Theme), nameof(Lang), nameof(HideDesktop), nameof(Hotkey), nameof(Categories), nameof(Order), nameof(Maximize)];
+    static readonly string[] Shared = [nameof(Theme), nameof(Lang), nameof(HideDesktop), nameof(Hotkey), nameof(Categories), nameof(Order), nameof(Maximize), nameof(DesktopMenu)];
 
     /// <summary>Take the common settings of another dock; true when something was different.</summary>
     public bool Follow(Config other)
@@ -125,6 +125,8 @@ public class Config
     public Mark Mark { get; set; } = Mark.Dot;
     /// <summary>Desktop icons are switched off while the dock runs; the files are not touched.</summary>
     public bool HideDesktop { get; set; }
+    /// <summary>An entry in the right-click menu of the desktop.</summary>
+    public bool DesktopMenu { get; set; } = true;
     public ThemeMode Theme { get; set; } = ThemeMode.Auto;
     public IconShape Shape { get; set; } = IconShape.Tile;
     /// <summary>Our own folder, file manager and bin pictures instead of the system ones.</summary>

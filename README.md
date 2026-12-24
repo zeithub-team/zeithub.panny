@@ -6,7 +6,7 @@ A dock for Windows 10/11 in the spirit of RocketDock. C#, WPF, .NET 8.
 
 ## Download
 
-Take `zeithub.panny.exe` from the [latest release](https://github.com/zeithub-team/zeithub.panny/releases/latest) and run it: one file, no installation, no .NET needed (64-bit Windows). It is not signed, so SmartScreen may warn on the first start. The interface is in English and Russian.
+Take `zeithub.panny-setup-*.exe` from the [latest release](https://github.com/zeithub-team/zeithub.panny/releases/latest) (installs for the current user), or `zeithub.panny.exe` to run it without installing. No .NET needed, 64-bit Windows. The files are not signed, so SmartScreen may warn on the first start. The interface is in English and Russian.
 
 ## What it does
 
@@ -22,14 +22,15 @@ Take `zeithub.panny.exe` from the [latest release](https://github.com/zeithub-te
 - All installed programs by category (games, internet, development…), kept up to date; a program can be moved to another category or pinned with a right click, or dragged into the dock.
 - Things inside a folder window can be arranged by dragging.
 - Open programs stand out on a lit plate, the active one brighter; or all of them in one folder with a counter, or in a dock of their own.
+- Optional buttons: sound (volume, output device, volume of each program, microphone; the wheel over the icon changes the volume), programs running in the background, and power (lock, sleep, sign out, restart, shut down, with a question first).
 - Uniform icon tiles, and icon packs: a folder or zip of PNG/ICO named after programs.
 
 ## Settings and building
 
-Settings and shortcuts live in `%APPDATA%\zeithub.panny` (`config.json` is the first dock, `dock-N.json` the others). `--config DIR` uses another folder, `--organize` adds This PC, Control Panel and the program folders, `--quit` closes a running dock.
+Settings and shortcuts live in `%APPDATA%\zeithub.panny` (`config.json` is the first dock, `dock-N.json` the others). `--config DIR` uses another folder, `--organize` adds This PC, Control Panel and the program folders, `--show` brings hidden docks back, `--quit` closes a running dock.
 
     dotnet build                                       # debug build
-    powershell -ExecutionPolicy Bypass -File publish.ps1   # dist\zeithub.panny.exe
+    powershell -ExecutionPolicy Bypass -File publish.ps1   # dist\zeithub.panny.exe and the setup (Inno Setup 6)
 
 Debug builds: `--render DIR` draws styles and settings into pictures without opening a window;
 `--folders DIR FOLDER` shows the folder windows (run it on a separate desktop);

@@ -207,6 +207,41 @@ static class Native
         finally { CloseHandle(h); }
     }
 
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool LockWorkStation();
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool ExitWindowsEx(uint flags, uint reason);
+    [DllImport("powrprof.dll", SetLastError = true)] public static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+
+    public static string KnownFolder(Guid id)
+    {
+        int r = SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out var p);
+        try { return r == 0 ? Marshal.PtrToStringUni(p)! : ""; } finally { Marshal.FreeCoTaskMem(p); }
+    }
+
+    /// <summary>The hidden icons of Windows: Win+B goes to the arrow next to the clock, Enter opens it.</summary>
+    public static async void OpenTray()
+    {
+        void Press(params byte[] keys)
+        {
+            foreach (var k in keys) keybd_event(k, 0, 0, 0);
+            foreach (var k in keys.Reverse()) keybd_event(k, 0, 2, 0);
+        }
+        await Task.Delay(80);
+        Press(0x5B, 0x42);
+        await Task.Delay(250);
+        Press(0x0D);
+    }
+
+    static PROPERTYKEY _deviceName = new("a45c254e-df1c-4efd-8020-67d146a850e0", 14);
+    internal static string? DeviceName(IMMDevice d)
+    {
+        if (d.OpenPropertyStore(0, out var ps) != 0 || ps.GetValue(ref _deviceName, out var pv) != 0) return null;
+        var s = pv.Vt == 31 ? Marshal.PtrToStringUni(pv.P) : null;
+        PropVariantClear(ref pv);
+        return s;
+    }
+
     public static string? WindowAppId(IntPtr h)
     {
         if (SHGetPropertyStoreForWindow(h, ref _iidStore, out var ps) != 0) return null;
