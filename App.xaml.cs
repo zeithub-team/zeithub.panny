@@ -192,6 +192,9 @@ public partial class App : Application
         foreach (var c in all) if (!c.Closed) Docks.Add(new DockWindow(c));
         if (e.Args.Contains("--collect-desktop")) { cfg.HideDesktop = true; Docks[0].AddDesktop(); Share(Docks[0]); }
         if (e.Args.Contains("--organize")) Docks[0].Organize();
+        // left by the setup: works whenever the dock is started for the first time after it
+        var fill = Path.Combine(Config.Dir, "autofill");
+        if (File.Exists(fill)) { File.Delete(fill); try { Docks[0].AutoFill(); } catch (Exception x) { Log(x); } }
         if (e.Args.Contains("--running")) Docks[0].ShowRunning();
         Docks.ForEach(d => d.Show());
         if (!e.Args.Contains("--config")) DesktopMenu.Set(cfg.DesktopMenu);

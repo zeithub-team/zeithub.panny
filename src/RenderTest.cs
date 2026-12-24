@@ -322,6 +322,25 @@ static class RenderTest
         foreach (var id in Quick.Items) d.SetQuick(id, false);
         log.Add("removed: " + (d.Pinned.Count == n));
         foreach (var id in Quick.Items) d.SetQuick(id, true);
+        // every folder of programs opens as a folder, every button as its own window
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var click = typeof(DockWindow).GetMethod("Click", flags)!; var open = typeof(DockWindow).GetField("_stack", flags)!;
+        foreach (var x in Programs.Categories.Select(k => Programs.Folder(k.key)).Append(Programs.Root).Append(Programs.Everything).Append(Running.Path))
+            if (d.Pinned.All(s => s.Item.Path != x)) d.Add(new DockItem { Path = x, Name = Programs.Title(x), View = FolderView.Grid });
+        Pump(600);
+        int good = 0, all = 0;
+        foreach (var s in d.Pinned.Where(s => s.Item.Path.StartsWith(Quick.Prefix)).ToList())
+        {
+            s.Item.View = FolderView.Grid;
+            asked.Clear();
+            click.Invoke(d, [s]); Pump(120);
+            var w = open.GetValue(d) as Window;
+            var got = w?.GetType().Name ?? string.Join(",", asked);
+            var want = s.Item.Path switch { Quick.SoundId => nameof(SoundPanel), Quick.Tray => nameof(TrayPanel), Quick.Sleep => Quick.Sleep, Quick.Power or Quick.Off or Quick.Restart => nameof(PowerPanel), _ => nameof(FolderStack) };
+            all++; if (got == want) good++; else log.Add($"WRONG {s.Item.Path}: {got}");
+            w?.Close(); Pump(30);
+        }
+        log.Add($"clicks: {good} of {all} right");
         File.WriteAllLines(Path.Combine(dir, "log.txt"), log);
     }
 

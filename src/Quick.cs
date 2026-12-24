@@ -16,7 +16,8 @@ public static class Quick
     public const string Prefix = "panny:", SoundId = Prefix + "sound", Tray = Prefix + "tray", Power = Prefix + "power",
         Off = Prefix + "shutdown", Restart = Prefix + "restart", Sleep = Prefix + "sleep", SignOut = Prefix + "signout", Lock = Prefix + "lock";
 
-    public static bool Is(string path) => path.StartsWith(Prefix, StringComparison.Ordinal);
+    /// <summary>Exact names only: the folders of programs ("panny:apps/…") start the same way.</summary>
+    public static bool Is(string path) => path is SoundId or Tray or Power or Off or Restart or Sleep or SignOut or Lock;
 
     public static string Title(string id) => id switch
     {

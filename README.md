@@ -6,7 +6,7 @@ A dock for Windows 10/11 in the spirit of RocketDock. C#, WPF, .NET 8.
 
 ## Download
 
-Take `zeithub.panny-setup-*.exe` from the [latest release](https://github.com/zeithub-team/zeithub.panny/releases/latest) (installs for the current user), or `zeithub.panny.exe` to run it without installing. No .NET needed, 64-bit Windows. The files are not signed, so SmartScreen may warn on the first start. The interface is in English and Russian.
+Take `zeithub.panny-setup-*.exe` from the [latest release](https://github.com/zeithub-team/zeithub.panny/releases/latest) (installs for the current user and can fill the dock with your desktop shortcuts and programs), or `zeithub.panny.exe` to run it without installing. No .NET needed, 64-bit Windows. The files are not signed, so SmartScreen may warn on the first start. The interface is in English and Russian.
 
 ## What it does
 
@@ -30,7 +30,7 @@ Take `zeithub.panny-setup-*.exe` from the [latest release](https://github.com/ze
 Settings and shortcuts live in `%APPDATA%\zeithub.panny` (`config.json` is the first dock, `dock-N.json` the others). `--config DIR` uses another folder, `--organize` adds This PC, Control Panel and the program folders, `--show` brings hidden docks back, `--quit` closes a running dock.
 
     dotnet build                                       # debug build
-    powershell -ExecutionPolicy Bypass -File publish.ps1   # dist\zeithub.panny.exe and the setup (Inno Setup 6)
+    powershell -ExecutionPolicy Bypass -File publish.ps1   # dist\zeithub.panny.exe and the setup
 
 Debug builds: `--render DIR` draws styles and settings into pictures without opening a window;
 `--folders DIR FOLDER` shows the folder windows (run it on a separate desktop);

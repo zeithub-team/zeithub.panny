@@ -11,8 +11,10 @@
     <RootNamespace>Panny</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\panny.ico</ApplicationIcon>
-    <Version>0.1.4</Version>
+    <Version>0.1.6</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- the setup is a project of its own -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);installer\**</DefaultItemExcludes>
     <NoWarn>$(NoWarn);WFO0003;WFAC010</NoWarn>
   </PropertyGroup>
   <ItemGroup>

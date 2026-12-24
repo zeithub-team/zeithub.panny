@@ -855,6 +855,30 @@ public sealed class DockWindow : Window
         AddPrograms();
     }
 
+    /// <summary>The setup asked to fill the dock: shortcuts from the desktop, the desktop itself, then the programs by category.</summary>
+    public void AutoFill()
+    {
+        const int enough = 10; // the rest is one click away in the Desktop menu
+        var known = Pinned.Where(s => s.Item.Kind == ItemKind.App).ToList();
+        int count = known.Count(s => s.Target.Folder == null);
+        var names = known.Select(s => s.Item.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var exes = known.Where(s => s.Target is { Exe: not null, HasArgs: false }).Select(s => s.Target.Exe!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var d in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonDesktopDirectory })
+            foreach (var f in Directory.GetFiles(Environment.GetFolderPath(d)).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".lnk" or ".url").OrderBy(f => File.GetCreationTimeUtc(f)))
+            {
+                var name = Path.GetFileNameWithoutExtension(f);
+                var t = Target.Of(new DockItem { Path = f });
+                // only programs and games that are really there; our own dock and uninstallers are of no use in it
+                bool url = f.EndsWith(".url", StringComparison.OrdinalIgnoreCase);
+                if (count >= enough || !url && (t.Exe == null ? t.AppId == null : !File.Exists(t.Exe)) || t.Folder != null
+                    || name.StartsWith("zeithub.panny", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(t.Exe ?? "").StartsWith("unins", StringComparison.OrdinalIgnoreCase)
+                    || t is { Exe: not null, HasArgs: false } && !exes.Add(t.Exe) || !names.Add(name)) continue;
+                Add(Config.FromPath(f)); count++;
+            }
+        AddDesktop();
+        Organize();
+    }
+
     /// <summary>Folders, documents and system places have a Windows menu worth showing; programs get ours.</summary>
     static bool HasShellMenu(Slot s) => s.Item.Kind == ItemKind.RecycleBin || s.Item.Kind == ItemKind.App && (s.Target.Folder != null
         || File.Exists(s.Item.Path) && !IsProgram(s.Item.Path)

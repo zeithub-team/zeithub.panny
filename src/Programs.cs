@@ -45,7 +45,7 @@ static class Programs
     static bool _busy;
 
     /// <summary>A folder that exists only in the dock.</summary>
-    public static bool Is(string? path) => path != null && path.StartsWith("panny:", StringComparison.Ordinal);
+    public static bool Is(string? path) => path != null && path.StartsWith("panny:", StringComparison.Ordinal) && !Quick.Is(path);
     public static string Folder(string key) => Root + "/" + key;
     public static string Title(string path) => path == Running.Path ? Running.Title : Categories.FirstOrDefault(c => path == Folder(c.key)).title ?? Loc.T("Все программы", "All programs");
 

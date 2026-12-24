@@ -230,12 +230,13 @@ public class Config
         name ??= Native.DisplayName(path) ?? System.IO.Path.GetFileNameWithoutExtension(path);
         if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
         // keep our own copy of a shortcut: the original may be deleted from the desktop later
-        if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+        var kind = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        if (kind is ".lnk" or ".url" && File.Exists(path))
         {
             Directory.CreateDirectory(ShortcutsDir);
             var stem = System.IO.Path.GetFileNameWithoutExtension(path);
-            var copy = System.IO.Path.Combine(ShortcutsDir, stem + ".lnk");
-            for (int i = 2; File.Exists(copy); i++) copy = System.IO.Path.Combine(ShortcutsDir, $"{stem} {i}.lnk");
+            var copy = System.IO.Path.Combine(ShortcutsDir, stem + kind);
+            for (int i = 2; File.Exists(copy); i++) copy = System.IO.Path.Combine(ShortcutsDir, $"{stem} {i}{kind}");
             File.Copy(path, copy);
             path = copy;
         }
