@@ -221,6 +221,8 @@ static class RenderTest
             main.Add(new DockItem { Path = @"C:\Windows\System32\charmap.exe", Name = "charmap" }, 0); Pump(800);
             mv.Foreground = calc.MainWindowHandle; mv.InvalidateVisual(); mv.UpdateLayout();
             Save(mv, main.ActualWidth, main.ActualHeight, file + "-glow.png", true);
+            foreach (var pr in new[] { 0.0, 0.02, 0.1, 0.3, 1 }) { main.Pinned[0].Presence = pr; mv.Step(0); mv.InvalidateVisual(); mv.UpdateLayout(); }
+            Check("lighting an icon that is only appearing", !File.Exists(Path.Combine(Config.Dir, "log.txt")));
             Check("a kept one is lit in its place", main.Pinned[0].Windows.Count == 1 && mv.Slots.Count(s => !s.Pinned && !s.Leaving) == 1);
             main.RemoveItem(main.Pinned[0]); Click(main, "Добавить", "Запущенные программы одной папкой");
             slot = main.Pinned.First(s => s.Item.Path == Running.Path);

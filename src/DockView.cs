@@ -317,7 +317,8 @@ public sealed class DockView : FrameworkElement
         double slide = Ease(HideAmount) * (Cfg.Base + 2 * Pad + IconSize + 30), m = Math.Min(Pad * 0.6, 7), r = 12 * _k;
         bool light = (Style_.Dot.R + Style_.Dot.G + Style_.Dot.B) / 3 < 110; // dark marks: a light panel
         var glow = light ? Color.FromRgb(0x00, 0x9A, 0x6A) : Color.FromRgb(0x00, 0xF5, 0xA0);
-        static bool Open(Slot s) => s is { Leaving: false, Hidden: false, Parent: null } && s.Windows.Count > 0;
+        // an icon that is only appearing is still narrower than the gaps around it: nothing to light up yet
+        bool Open(Slot s) => s is { Leaving: false, Hidden: false, Parent: null } && s.Windows.Count > 0 && Stretch(s.Right) - Stretch(s.Left) > Cfg.Spacing;
         // whole pixels, and never into the neighbour's cell
         Rect Plate(int a, int b)
         {
