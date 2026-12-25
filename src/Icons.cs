@@ -101,6 +101,8 @@ public static class Icons
             // no program for this file type: the shell answers with an almost empty placeholder
             int solid = 0;
             for (int i = 3; i < px.Length; i += 4) if (px[i] > 90) solid++;
+            // an old program may have nothing but a small picture, which the shell puts into a large empty frame: take it from the file
+            if (solid < w * h * 0.06 && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Native.SmallIcon(path) is { } small) return small;
             if (solid < w * h * 0.06) return (Programs.Spare(path) is { } own ? FromFile(own) : null) ?? Drawn.Document(Path.GetExtension(path).TrimStart('.'));
         }
         return px == null ? null : BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, px, w * 4);

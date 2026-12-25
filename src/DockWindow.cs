@@ -261,7 +261,7 @@ public sealed class DockWindow : Window
             BackgroundApps.Poll();
             foreach (var a in BackgroundApps.Now)
             {
-                if (_windows.Any(w => string.Equals(w.Exe, a.Exe, StringComparison.OrdinalIgnoreCase)) || Cfg.NoBackground.Contains(a.Exe, StringComparer.OrdinalIgnoreCase)) continue;
+                if (_windows.Any(w => w.Exe != null && (string.Equals(w.Exe, a.Exe, StringComparison.OrdinalIgnoreCase) || Target.Helper(a.Exe, w.Exe))) || Cfg.NoBackground.Contains(a.Exe, StringComparer.OrdinalIgnoreCase)) continue;
                 var w = new AppWindow(IntPtr.Zero, a.Name, a.Exe, a.AppId);
                 var s = pinned.FirstOrDefault(p => p.Target.SameId(w) || p.Target.SameExe(w)) ?? _view.Slots.FirstOrDefault(x => !x.Pinned && !x.Leaving && x.Parent == null && (x.Key == w.Key || string.Equals(x.Target.Exe, a.Exe, StringComparison.OrdinalIgnoreCase)));
                 if (s == null)
@@ -1057,7 +1057,7 @@ public sealed class DockWindow : Window
             docks.Items.Add(del);
             m.Items.Add(docks);
             m.Items.Add(Pick(Loc.T("Прятать док", "Hide the dock"), SettingsWindow.HideModes, Hiding, v => { Cfg.Hide = v; if (v != HideMode.Never) Cfg.Reserve = false; }));
-            m.Items.Add(Pick(Loc.T("Слой", "Layer"), SettingsWindow.Layers, Cfg.Layer, v => Cfg.Layer = v));
+            m.Items.Add(Pick(Loc.T("Поверх окон или под ними", "Above or below windows"), SettingsWindow.Layers, Cfg.Layer, v => Cfg.Layer = v));
             m.Items.Add(Pick(Loc.T("Край экрана", "Screen edge"), SettingsWindow.Edges, Cfg.Edge, v => Cfg.Edge = v));
             m.Items.Add(Pick(Loc.T("Тема", "Theme"), SettingsWindow.Themes, Cfg.Theme, v => Cfg.Theme = v));
             m.Items.Add(Pick(Loc.T("Стиль", "Style"), [.. DockStyle.All(Cfg.Light).Select(x => (x.Id, x.Name))], Cfg.Style, v => Cfg.Style = v));

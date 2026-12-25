@@ -343,6 +343,11 @@ public sealed class SettingsWindow : Window
         Row(Ui.Text(T("Название", "Name")), name);
         if (App.Docks.Count > 1) Buttons(Ui.Button(T("Закрыть этот док", "Close this dock"), () => App.CloseDock(_c)));
         if (App.CanRemove) Buttons(Ui.Button(T("Удалить этот док…", "Delete this dock…"), () => App.RemoveDock(_dock)));
+        Section(T("Поверх окон или под ними", "Above or below windows"));
+        Choice(T("Где держать док", "Keep the dock"), Layers, () => _c.Layer, v => _c.Layer = v, true);
+        if (_c.Reserve) Hint(T("Как панель задач: развёрнутые окна заканчиваются у дока, поэтому он всегда на виду.", "Like the taskbar: maximized windows end at the dock, so it is always in sight."));
+        else if (_c.OnTop) Hint(T("Всегда поверх остальных окон. Когда уступать им место, решает раздел «Прятание».", "Always above other windows. When it steps aside for them is set in Hiding."));
+        else Hint(T("Окна закрывают док. Чтобы он всплыл, прижми курсор к краю экрана.", "Windows cover the dock. Push the cursor against the screen edge to bring it up."));
         Section(T("Где стоит док", "Where the dock sits"));
         Choice(T("Край экрана", "Screen edge"), Edges, () => _c.Edge, v => _c.Edge = v);
         var screens = System.Windows.Forms.Screen.AllScreens;
@@ -354,10 +359,6 @@ public sealed class SettingsWindow : Window
 
     void Hiding()
     {
-        Section(T("Где док относительно окон", "The dock and the windows"));
-        Choice(T("Слой", "Layer"), Layers, () => _c.Layer, v => _c.Layer = v, true);
-        if (_c.Reserve) Hint(T("Как панель задач: развёрнутые окна заканчиваются у дока, поэтому он всегда на виду.", "Like the taskbar: maximized windows end at the dock, so it is always in sight."));
-        if (!_c.OnTop) Hint(T("Окна закрывают док. Чтобы он всплыл, прижми курсор к краю экрана.", "Windows cover the dock. Push the cursor against the screen edge to bring it up."));
         Section(T("Когда прятать", "When to hide"));
         if (!_c.Reserve)
         // below the windows there is nothing to step aside from

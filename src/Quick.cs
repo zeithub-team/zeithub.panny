@@ -332,7 +332,10 @@ public sealed class TrayPanel : Flyout
         if (app != null && Native.DisplayName("shell:AppsFolder\\" + app) is { } start) return start;
         var stem = Path.GetFileNameWithoutExtension(exe);
         var name = Config.ExeName(exe) ?? stem;
-        return name.Equals(stem, StringComparison.OrdinalIgnoreCase) && hint?.Trim() is { Length: > 0 and < 40 } h && !h.Contains('\n') ? h : name;
+        if (!name.Equals(stem, StringComparison.OrdinalIgnoreCase) || hint?.Trim() is not { Length: > 0 and < 40 } h || h.Contains('\n')) return name;
+        // Windows keeps the first hint for ever: "Steam - syncing" is what it was doing then, not its name
+        if (h.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return h[..name.Length];
+        return System.Text.RegularExpressions.Regex.Replace(h, @"\s+v?\d+(\.\d+)+$", "") is { Length: > 0 } clean ? clean : name;
     }
 
     public TrayPanel(RECT anchor, Config c) : base(anchor, c, 300) => Fill();
@@ -364,7 +367,7 @@ public sealed class TrayPanel : Flyout
     {
         if (Path.GetFileName(a.Exe).Equals("SecurityHealthSystray.exe", StringComparison.OrdinalIgnoreCase)) { WindowList.Launch(new DockItem { Path = "windowsdefender:", Name = a.Name }); return; }
         if (WindowList.Signal(a.Exe, a.Pids)) return;
-        if (WindowList.Get().FirstOrDefault(w => string.Equals(w.Exe, a.Exe, StringComparison.OrdinalIgnoreCase)) is { } w) WindowList.Activate(w.Handle);
+        if (WindowList.Get().FirstOrDefault(w => w.Exe != null && (string.Equals(w.Exe, a.Exe, StringComparison.OrdinalIgnoreCase) || Target.Helper(a.Exe, w.Exe))) is { } w) WindowList.Activate(w.Handle);
         else WindowList.Launch(new DockItem { Path = Shell(a) ?? a.Exe, Name = a.Name });
     }
 

@@ -94,7 +94,7 @@ static class RenderTest
             for (int i = 0; i < win.Tabs.Length; i++)
             {
                 if (light && i > 1) break;
-                if (marks && i != 1) continue;
+                if (marks && i is not (1 or 5 or 6)) continue;
                 if (i == 0 && !light) win.Show(7); // the hiding page has branches of its own
                 var page = win.Show(i);
                 ((System.Windows.Controls.ScrollViewer)page.Parent)?.SetValue(System.Windows.Controls.ContentControl.ContentProperty, null);
@@ -174,6 +174,13 @@ static class RenderTest
         bc.NoBackground = []; Pump(2000);
         Check("and comes back with the program", rv.Slots.Count == 1 && rv.HideAmount == 0, rv.HideAmount);
         BackgroundApps.Hold = false; Pump(400); var sw = System.Diagnostics.Stopwatch.StartNew(); var real = TrayPanel.Read(); log.Add($"real background programs: {real.Count}, {sw.ElapsedMilliseconds} ms");
+        log.Add("names: " + string.Join(", ", real.Select(a => a.Name)));
+        const string st = @"D:\Steam\steam.exe";
+        Check("the window of Steam is Steam", Target.Helper(st, @"D:\Steam\bin\cef\cef.win7x64\steamwebhelper.exe") && !Target.Helper(st, @"D:\Steam\steamapps\common\SteamWorld\steamworldhelper.exe") && !Target.Helper(st, @"D:\Steam\steamapps\common\cs2\cs2.exe") && !Target.Helper(st, st));
+        Check("a hint is not a name", TrayPanel.NameOf(@"Z:\steam.exe", null, "Steam — синхронизация") == "Steam" && TrayPanel.NameOf(@"Z:\RTSS.exe", null, "RivaTunerStatisticsServer v7.3.7.28314") == "RivaTunerStatisticsServer", TrayPanel.NameOf(@"Z:\steam.exe", null, "Steam — синхронизация"));
+        BackgroundApps.Hold = true; BackgroundApps.Now = real; bc.NoBackground = []; Pump(2500);
+        log.Add("dock: " + string.Join(", ", rv.Slots.Where(s => !s.Leaving).Select(s => $"{s.Item.Name}/{s.Windows.Count}")));
+        Save(rv, run.ActualWidth, run.ActualHeight, file + "-real.png", true); BackgroundApps.Hold = false;
         App.Docks.Remove(run); run.Close();
         foreach (var d in new[] { dock, second }) { App.Docks.Remove(d); d.Close(); }
         File.WriteAllLines(file, log);

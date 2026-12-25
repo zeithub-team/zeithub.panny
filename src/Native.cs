@@ -112,6 +112,20 @@ static class Native
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int f, StringBuilder s, ref int n);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr h, ref int n, StringBuilder s);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint PrivateExtractIcons(string file, int index, int w, int h, out IntPtr icon, out uint id, uint count, uint flags);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    /// <summary>The first icon inside a program, 48 pixels; null when it has none.</summary>
+    public static System.Windows.Media.Imaging.BitmapSource? SmallIcon(string exe)
+    {
+        if (PrivateExtractIcons(exe, 0, 48, 48, out var h, out _, 1, 0) is 0 or uint.MaxValue || h == IntPtr.Zero) return null;
+        try
+        {
+            var b = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(h, System.Windows.Int32Rect.Empty, null);
+            b.Freeze();
+            return b;
+        }
+        finally { DestroyIcon(h); }
+    }
     [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, out IPropertyStore ps);
     [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT pv);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object? item);

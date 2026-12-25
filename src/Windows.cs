@@ -35,10 +35,21 @@ public sealed class Target
 
     public bool SameId(AppWindow w) => AppId != null && string.Equals(AppId, w.AppId, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// steam.exe and its bin\...\steamwebhelper.exe: the window belongs to a helper named after the program and kept in its folder.
+    /// Games lie in the folder of Steam as well, but they are programs of their own.
+    /// </summary>
+    public static bool Helper(string program, string window)
+    {
+        string dir = Path.GetDirectoryName(program) + "\\", stem = Path.GetFileNameWithoutExtension(program), name = Path.GetFileNameWithoutExtension(window);
+        return stem.Length > 3 && window.StartsWith(dir, StringComparison.OrdinalIgnoreCase) && !window.Contains("\\steamapps\\", StringComparison.OrdinalIgnoreCase)
+               && name.Length > stem.Length && name.StartsWith(stem, StringComparison.OrdinalIgnoreCase) && name.Contains("helper", StringComparison.OrdinalIgnoreCase);
+    }
+
     public bool SameExe(AppWindow w)
     {
         if (Exe == null || w.Exe == null) return false;
-        if (string.Equals(Exe, w.Exe, StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(Exe, w.Exe, StringComparison.OrdinalIgnoreCase) || Helper(Exe, w.Exe)) return true;
         // Discord, Slack and the like: the shortcut starts Update.exe, the program lives in a versioned folder next to it
         return Path.GetFileName(Exe).Equals("Update.exe", StringComparison.OrdinalIgnoreCase)
                && w.Exe.StartsWith(Path.GetDirectoryName(Exe) + "\\", StringComparison.OrdinalIgnoreCase);
