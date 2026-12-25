@@ -63,7 +63,7 @@ public sealed class SettingsWindow : Window
         Ui.Dress(this);
         Title = "zeithub.panny"; Width = 780; Height = 660; MinWidth = 780; MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Tabs = [(T("Стиль", "Style"), Look), (T("Запущенные", "Open programs"), OpenTab), (T("Иконки", "Icons"), IconsTab), (T("Папки", "Folders"), Folders), (T("Анимация", "Animation"), Motion), (T("Док и место", "Dock and place"), Place), (T("Прятание", "Hiding"), Hiding), (T("Поведение", "Behaviour"), Behaviour), (T("Элементы", "Items"), Items)];
+        Tabs = [(T("Общие", "General"), General), (T("Стиль", "Style"), Look), (T("Запущенные", "Open programs"), OpenTab), (T("Иконки", "Icons"), IconsTab), (T("Папки", "Folders"), Folders), (T("Анимация", "Animation"), Motion), (T("Док и место", "Dock and place"), Place), (T("Прятание", "Hiding"), Hiding), (T("Поведение", "Behaviour"), Behaviour), (T("Элементы", "Items"), Items)];
         var nav = _nav;
         for (int i = 0; i < Tabs.Length; i++)
         {
@@ -71,6 +71,8 @@ public sealed class SettingsWindow : Window
             var r = new RadioButton { Content = Tabs[i].name, Style = (Style)Application.Current.Resources["Nav"], GroupName = "tabs", IsChecked = i == _tab };
             r.Checked += (_, _) => { _tab = n; Show(n); _scroll!.ScrollToTop(); };
             nav.Children.Add(r);
+            // everything below is about one dock, the one chosen in the list
+            if (i == 0) nav.Children.Add(new TextBlock { Text = T("Только док «", "Only the dock \"") + App.NameOf(_dock) + T("»", "\""), FontSize = 12, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(12, 12, 8, 6) });
         }
         var reset = Ui.Button(T("Сбросить настройки", "Reset settings"), Reset);
         reset.Margin = new Thickness(10); reset.FontSize = 12; reset.Padding = new Thickness(8, 7, 8, 7);
@@ -138,10 +140,26 @@ public sealed class SettingsWindow : Window
         if (IsLoaded) Rebuild();
     }
 
+    /// <summary>What is the same for every dock.</summary>
+    void General()
+    {
+        UpdateCard();
+        Section(T("Вид", "Look"));
+        Choice(T("Тёмная или светлая", "Dark or light"), Themes, () => _c.Theme, v => _c.Theme = v, true);
+        Choice(T("Язык", "Language"), [("", T("Авто", "Auto")), ("ru", "Русский"), ("en", "English")], () => _c.Lang, v => { _c.Lang = v; Loc.Set(v); DesktopMenu.Set(_c.DesktopMenu); App.Share(_dock); Dispatcher.BeginInvoke(() => App.ReopenSettings()); });
+        Section(T("Программа", "Program"));
+        Toggle(T("Запускать вместе с Windows", "Start with Windows"), null, () => Config.AutoStart, v => Config.AutoStart = v);
+        Toggle(T("Пункт в меню рабочего стола", "Entry in the desktop menu"), T("Правая кнопка на рабочем столе; в Windows 11 — под «Показать дополнительные параметры»", "Right click on the desktop; in Windows 11 it is under \"Show more options\""), () => _c.DesktopMenu, v => { _c.DesktopMenu = v; DesktopMenu.Set(v); });
+        Toggle(T("Открывать программы на весь экран", "Open programs maximized"), T("Когда они запускаются из дока", "When they are started from the dock"), () => _c.Maximize, v => _c.Maximize = v);
+        Section(T("Клавиши", "Keyboard"));
+        Choice(T("Спрятать / показать", "Hide / show"), [.. DockWindow.Hotkeys.Select(k => (k.keys, k.keys == "" ? T("Нет", "None") : k.keys))], () => _c.Hotkey, v => _c.Hotkey = v, true);
+        if (!_dock.HotkeyWorks) Hint(T("Это сочетание занято другой программой, выбери другое.", "Another program already uses this combination, choose another one."));
+        Section(T("Рабочий стол", "Desktop"));
+        Toggle(T("Скрыть значки рабочего стола", "Hide the desktop icons"), T("Файлы остаются на месте, меню «Рабочий стол» в доке их показывает", "The files stay where they are, the Desktop menu in the dock shows them"), () => _c.HideDesktop, v => { _c.HideDesktop = v; if (v) _dock.AddDesktop(); });
+    }
+
     void Look()
     {
-        Section(T("Тема", "Theme"));
-        Choice(T("Тёмная или светлая", "Dark or light"), Themes, () => _c.Theme, v => _c.Theme = v, true);
         Section(T("Стиль панели", "Panel style"));
         var tiles = new WrapPanel { Margin = new Thickness(0, 12, -8, 4) };
         var all = DockStyle.All(_c.Light);
@@ -155,7 +173,6 @@ public sealed class SettingsWindow : Window
             Slide(T("Скругление", "Corner radius"), 0, 40, 1, () => _c.Radius, v => _c.Radius = v);
         Slide(T("Поля панели", "Panel padding"), 4, 30, 1, () => _c.Padding, v => _c.Padding = v);
         Slide(T("Расстояние между иконками", "Space between icons"), 0, 40, 1, () => _c.Spacing, v => _c.Spacing = v);
-        Toggle(T("Открывать программы на весь экран", "Open programs maximized"), T("Когда они запускаются из дока", "When they are started from the dock"), () => _c.Maximize, v => _c.Maximize = v);
     }
 
     /// <summary>Which version this is, and the way to a newer one.</summary>
@@ -190,8 +207,8 @@ public sealed class SettingsWindow : Window
 
     public void GoUpdates()
     {
-        int n = Array.FindIndex(Tabs, x => x.build == Behaviour);
-        ((RadioButton)_nav.Children[n]).IsChecked = true;
+        int n = Array.FindIndex(Tabs, x => x.build == General);
+        _nav.Children.OfType<RadioButton>().ElementAt(n).IsChecked = true;
         Activate();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => _page.Children.OfType<TextBlock>().FirstOrDefault(x => x.Text == T("Обновления", "Updates"))?.BringIntoView());
     }
@@ -242,7 +259,9 @@ public sealed class SettingsWindow : Window
         Section(T("Что показывать", "What to show"));
         Toggle(T("Показывать запущенные программы", "Show running programs"), T("Даже если они не закреплены в доке", "Even when they are not kept in the dock"), () => _c.Running, v => { _c.Running = v; Later(); });
         if (!_c.Running) return;
-        Toggle(T("И те, что работают в фоне", "And those in the background"), T("Без окна, только значок у часов. В доке они бледнее", "Without a window, only an icon next to the clock. They are paler in the dock"), () => _c.Background, v => { _c.Background = v; Later(); });
+        Choice(T("Фоновые программы", "Background programs"), [(1, T("Отдельно", "Apart")), (2, T("Как окна", "Like windows")), (0, T("Не показывать", "Hide"))],
+            () => !_c.Background ? 0 : _c.BackApart ? 1 : 2, v => { _c.Background = v > 0; if (v > 0) _c.BackApart = v == 1; }, true);
+        Hint(T("Это программы без окна, только со значком у часов. «Отдельно»: в конце дока за чертой, мельче и без отметки.", "Programs without a window, with only an icon next to the clock. Apart: at the end of the dock behind a line, smaller and without a mark."));
         if (_c.Background && _c.NoBackground.Count > 0)
             Buttons(Ui.Button(T($"Вернуть скрытые: {_c.NoBackground.Count}", $"Bring back hidden ones: {_c.NoBackground.Count}"), () => { _c.NoBackground = []; Changed(); Later(); }));
     }
@@ -373,11 +392,6 @@ public sealed class SettingsWindow : Window
         Slide(T("Ждать перед появлением", "Wait before showing"), 0, 2, 0.05, () => _c.RevealDelay, v => _c.RevealDelay = v, Sec);
         Slide(T("Скорость", "Speed"), 0, 3, 0.1, () => _c.HideSpeed, v => _c.HideSpeed = v, Pace);
         }
-        Section(T("Клавиши", "Keyboard"));
-        Choice(T("Спрятать / показать", "Hide / show"), [.. DockWindow.Hotkeys.Select(k => (k.keys, k.keys == "" ? T("Нет", "None") : k.keys))], () => _c.Hotkey, v => _c.Hotkey = v, true);
-        if (!_dock.HotkeyWorks) Hint(T("Это сочетание занято другой программой, выбери другое.", "Another program already uses this combination, choose another one."));
-        Section(T("Рабочий стол", "Desktop"));
-        Toggle(T("Скрыть значки рабочего стола", "Hide the desktop icons"), T("Файлы остаются на месте, меню «Рабочий стол» в доке их показывает", "The files stay where they are, the Desktop menu in the dock shows them"), () => _c.HideDesktop, v => { _c.HideDesktop = v; if (v) _dock.AddDesktop(); });
     }
 
     void Hint(string s)
@@ -395,11 +409,6 @@ public sealed class SettingsWindow : Window
         Toggle(T("Колесо листает окна программы", "The wheel goes through a program's windows"), null, () => _c.Wheel, v => _c.Wheel = v);
         Section(T("Элементы", "Items"));
         Toggle(T("Запретить перетаскивание", "Lock the items"), null, () => _c.Locked, v => _c.Locked = v);
-        UpdateCard();
-        Section(T("Программа", "Program"));
-        Toggle(T("Запускать вместе с Windows", "Start with Windows"), null, () => Config.AutoStart, v => Config.AutoStart = v);
-        Toggle(T("Пункт в меню рабочего стола", "Entry in the desktop menu"), T("Правая кнопка на рабочем столе; в Windows 11 — под «Показать дополнительные параметры»", "Right click on the desktop; in Windows 11 it is under \"Show more options\""), () => _c.DesktopMenu, v => { _c.DesktopMenu = v; DesktopMenu.Set(v); });
-        Choice(T("Язык", "Language"), [("", T("Авто", "Auto")), ("ru", "Русский"), ("en", "English")], () => _c.Lang, v => { _c.Lang = v; Loc.Set(v); DesktopMenu.Set(_c.DesktopMenu); App.Share(_dock); Dispatcher.BeginInvoke(() => App.ReopenSettings()); });
     }
 
     void Items()

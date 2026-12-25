@@ -94,9 +94,10 @@ static class RenderTest
             for (int i = 0; i < win.Tabs.Length; i++)
             {
                 if (light && i > 1) break;
-                if (marks && i is not (1 or 5 or 6)) continue;
+                if (marks && i is not (0 or 2 or 8)) continue;
                 if (i == 0 && !light) win.Show(7); // the hiding page has branches of its own
-                var page = win.Show(i);
+                bool had = c.Running; if (marks) c.Running = true;
+                var page = win.Show(i); c.Running = had;
                 ((System.Windows.Controls.ScrollViewer)page.Parent)?.SetValue(System.Windows.Controls.ContentControl.ContentProperty, null);
                 System.Windows.Documents.TextElement.SetFontFamily(page, win.FontFamily); System.Windows.Documents.TextElement.SetFontSize(page, 13);
                 page.Measure(new Size(585, double.PositiveInfinity)); page.Arrange(new Rect(0, 0, 585, page.DesiredSize.Height)); page.UpdateLayout();
@@ -167,7 +168,7 @@ static class RenderTest
         var rv = (DockView)run.Content; Pump(300);
         BackgroundApps.Now = [new TrayPanel.App(@"C:\Windows\System32\charmap.exe", null, "Фон", [])]; Pump(1500);
         var bg = rv.Slots.FirstOrDefault(s => s is { Pinned: false, Leaving: false, Back: not null });
-        Check("a background program is in the dock", bg?.Item.Name == "Фон" && bg.On == 0.5 && !run.Empty && rv.HideAmount == 0, rv.Slots.Count);
+        Check("a background program is in the dock", bg?.Item.Name == "Фон" && bg is { On: 0, Small: 1, Lead: 0 } && !run.Empty && rv.HideAmount == 0, rv.Slots.Count);
         Save(rv, run.ActualWidth, run.ActualHeight, file + "-back.png", true);
         bc.NoBackground = [@"c:\windows\system32\CHARMAP.exe"]; Pump(2500);
         Check("hidden by the user: the empty dock goes away", rv.Slots.Count == 0 && run.Empty && rv.HideAmount == 1, rv.HideAmount);
@@ -178,7 +179,18 @@ static class RenderTest
         const string st = @"D:\Steam\steam.exe";
         Check("the window of Steam is Steam", Target.Helper(st, @"D:\Steam\bin\cef\cef.win7x64\steamwebhelper.exe") && !Target.Helper(st, @"D:\Steam\steamapps\common\SteamWorld\steamworldhelper.exe") && !Target.Helper(st, @"D:\Steam\steamapps\common\cs2\cs2.exe") && !Target.Helper(st, st));
         Check("a hint is not a name", TrayPanel.NameOf(@"Z:\steam.exe", null, "Steam — синхронизация") == "Steam" && TrayPanel.NameOf(@"Z:\RTSS.exe", null, "RivaTunerStatisticsServer v7.3.7.28314") == "RivaTunerStatisticsServer", TrayPanel.NameOf(@"Z:\steam.exe", null, "Steam — синхронизация"));
-        BackgroundApps.Hold = true; BackgroundApps.Now = real; bc.NoBackground = []; Pump(2500);
+        BackgroundApps.Hold = true; BackgroundApps.Now = real; bc.NoBackground = []; Pump(1200);
+        // a real window opens: it stands before the background ones; closed, it is gone
+        using (var info = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(@"C:\Windows\System32\msinfo32.exe") { UseShellExecute = false })!)
+        {
+            Pump(3500);
+            var row = rv.Slots.Where(s => !s.Leaving).ToList();
+            Check("windows first, then background", row.Count == real.Count + 1 && row[0].Windows.Count == 1 && row.Skip(1).All(rv.Aside) && row.Skip(1).Select(s => s.Item.Name).SequenceEqual(real.Select(a => a.Name)) && row[1].Lead > 0 && row[1].Drawn.Width < row[0].Drawn.Width * 0.8, string.Join(",", row.Select(s => s.Item.Name)));
+            Save(rv, run.ActualWidth, run.ActualHeight, file + "-apart.png", true);
+            bc.BackApart = false; run.Apply(); Pump(1500); Check("like windows", rv.Slots.All(s => s.Small == 0 && s.Lead == 0) && rv.Slots.Any(s => s.On == 0.5));
+            bc.Background = false; run.Apply(); Pump(1500); Check("hidden", rv.Slots.Count == 1 && rv.Slots[0].Windows.Count == 1);
+            bc.Background = bc.BackApart = true; run.Apply(); info.Kill(); Pump(2500);
+        }
         log.Add("dock: " + string.Join(", ", rv.Slots.Where(s => !s.Leaving).Select(s => $"{s.Item.Name}/{s.Windows.Count}")));
         Save(rv, run.ActualWidth, run.ActualHeight, file + "-real.png", true); BackgroundApps.Hold = false;
         App.Docks.Remove(run); run.Close();

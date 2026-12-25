@@ -122,6 +122,8 @@ public class Config
     public bool Running { get; set; } = true;
     /// <summary>With the open programs also those that only sit next to the clock.</summary>
     public bool Background { get; set; } = true;
+    /// <summary>They stand at the end behind a line, smaller and without a mark: nobody takes them for windows.</summary>
+    public bool BackApart { get; set; } = true;
     /// <summary>Background programs the user does not want to see in this dock.</summary>
     public List<string> NoBackground { get; set; } = [];
     /// <summary>Programs started from the dock open maximized.</summary>

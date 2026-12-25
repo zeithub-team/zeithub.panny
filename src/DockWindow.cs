@@ -287,6 +287,12 @@ public sealed class DockWindow : Window
             if (s.Windows.Count != l.Count) changed = true;
             s.Windows = l;
         }
+        // those without a window go behind the ones that have it
+        foreach (var s in _view.Slots.Where(_view.Aside).Reverse().ToList())
+        {
+            int last = _view.Slots.FindLastIndex(x => x is { Pinned: false, Leaving: false, Parent: null } && x.Windows.Count > 0);
+            if (last > _view.Slots.IndexOf(s)) { _view.Move(s, last + 1); changed = true; }
+        }
         if (changed) _view.Wake();
     }
 

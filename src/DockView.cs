@@ -29,6 +29,10 @@ public sealed class Slot(DockItem item)
     public int Badge;
     /// <summary>How open and how active the program is drawn, 0..1; negative: not drawn yet.</summary>
     public double On = -1, Lit;
+    /// <summary>0..1: drawn small, as a background program.</summary>
+    public double Small = -1;
+    /// <summary>Free room before it, for the line in front of the background programs.</summary>
+    public double Lead;
     (IconSet? of, Color? color) _main;
     /// <summary>The main colour of the icon, worked out once.</summary>
     public Color? Main { get { if (_main.of != Icon) _main = (Icon, Icon?.Main()); return _main.color; } }
@@ -99,13 +103,24 @@ public sealed class DockView : FrameworkElement
     static double Ease(double t) => t * t * (3 - 2 * t);
 
     /// <summary>Resting width before the fit-to-screen factor. Islands need room for their padding and the gap between them.</summary>
-    double Natural(Slot s) => Ease(s.Presence) * (s.Item.Kind == ItemKind.Separator && !s.Placeholder ? (Style_.Form == Form.Islands ? 2 * Cfg.Padding + 8 : Cfg.Spacing + 10) : Cfg.IconSize + Cfg.Spacing);
+    double Natural(Slot s) => Ease(s.Presence) * (s.Item.Kind == ItemKind.Separator && !s.Placeholder ? (Style_.Form == Form.Islands ? 2 * Cfg.Padding + 8 : Cfg.Spacing + 10) : Cfg.IconSize * (1 - Less * Math.Max(0, s.Small)) + Cfg.Spacing);
+
+    const double Less = 0.3;
+    /// <summary>A program without a window that stands apart from those with one.</summary>
+    public bool Aside(Slot s) => Cfg.BackApart && s is { Pinned: false, Back: not null, Windows.Count: 0 };
 
     void Layout(out double start, out double end)
     {
         // too many icons for this screen: make all of them smaller rather than run off it
         double full = 0;
-        foreach (var s in Slots) full += Natural(s);
+        bool before = false, lead = false;
+        foreach (var s in Slots)
+        {
+            s.Lead = 0;
+            if (s.Small > 0 && before && !lead) { s.Lead = (Cfg.Spacing + 4) * s.Small * Ease(s.Presence); lead = true; }
+            if (s.Small <= 0 && !s.Leaving) before = true;
+            full += Natural(s) + s.Lead;
+        }
         double extra = (Cfg.Zoom - 1) * Cfg.Range * (Cfg.IconSize + Cfg.Spacing) + 2 * Cfg.Padding + 24;
         _k = Math.Clamp(Length / Math.Max(1, full + extra), 0.2, 1);
         double total = Math.Max(full * _k, IconSize * 0.6);
@@ -114,7 +129,7 @@ public sealed class DockView : FrameworkElement
         end = start + total;
         RestFrom = start - Pad; RestTo = end + Pad;
         double x = start;
-        foreach (var s in Slots) { s.Left = x; s.Right = x += Natural(s) * _k; }
+        foreach (var s in Slots) { x += s.Lead * _k; s.Left = x; s.Right = x += Natural(s) * _k; }
     }
 
     /// <summary>
@@ -226,7 +241,9 @@ public sealed class DockView : FrameworkElement
                 busy = true;
                 if (s.Leaving && s.Presence == 0) { Slots.RemoveAt(i); continue; }
             }
-            double on = s.Windows.Count > 0 ? 1 : s.Back != null ? 0.5 : 0, lit = Active(s) ? 1 : 0;
+            double on = s.Windows.Count > 0 ? 1 : s.Back != null && !Cfg.BackApart ? 0.5 : 0, lit = Active(s) ? 1 : 0;
+            double small = Aside(s) ? 1 : 0;
+            if (s.Small < 0) { s.Small = small; busy = true; } else busy |= Approach(ref s.Small, small, dt, 0.07);
             if (s.On < 0 || !Cfg.OpenFade) { if (s.On != on || s.Lit != lit) busy = true; s.On = on; s.Lit = lit; }
             else { busy |= Approach(ref s.On, on, dt, 0.09); busy |= Approach(ref s.Lit, lit, dt, 0.09); }
             if (s.Shift != 0) { s.Shift *= Math.Exp(-dt / 0.06); if (Math.Abs(s.Shift) < 0.2) s.Shift = 0; busy = true; }
@@ -246,8 +263,8 @@ public sealed class DockView : FrameworkElement
         foreach (var s in Slots)
         {
             double l = Stretch(s.Left), r = Stretch(s.Right), w = s.Right - s.Left;
-            double k = w > 0.01 ? (r - l) / w : 1, size = IconSize * k * (0.4 + 0.6 * Ease(s.Presence));
-            double mid = (l + r) / 2 + s.Shift, d = Cfg.Base + Pad - slide;
+            double k = w > 0.01 ? (r - l) / w : 1, less = Less * Math.Max(0, s.Small), size = IconSize * (1 - less) * k * (0.4 + 0.6 * Ease(s.Presence));
+            double mid = (l + r) / 2 + s.Shift, d = Cfg.Base + Pad - slide + IconSize * less / 2;
             if (s.Bounce >= 0) d += Math.Abs(Math.Sin(s.Bounce / 0.5 * Math.PI)) * IconSize * 0.3 * (1 - s.Bounce / 1.5);
             if (Cfg.OpenLook == OpenLook.Focus && s.Lit > 0 && _zoom < 1)
             {
@@ -335,13 +352,19 @@ public sealed class DockView : FrameworkElement
         if (classic && Cfg.Glow) DrawOpen(dc, px);
         else if (marks != null) foreach (var s in Slots) if (Marked(s)) marks.Under(dc, Mark_(s));
 
+        if (Slots.FirstOrDefault(s => s.Lead > 0) is { } first)
+        {
+            double slide = Ease(HideAmount) * (Cfg.Base + 2 * Pad + IconSize + 30), lo = Cfg.Base + Pad - slide, m = Stretch(first.Left - first.Lead * _k / 2);
+            var c = Style_.Dot; c.A = (byte)(80 * Math.Clamp(first.Small, 0, 1)); m = Math.Round(m * px) / px;
+            dc.DrawRectangle(Br(c), null, Map(m, m + Math.Max(1, Math.Round(1.25 * px)) / px, lo + IconSize * 0.2, lo + IconSize * 0.8));
+        }
         foreach (var s in Slots)
         {
             if (s.Hidden || s.Placeholder || s.Presence <= 0) continue;
             double seen = Ease(s.Presence) * Dim(s);
             if (seen < 1) dc.PushOpacity(seen);
             if (s.Item.Kind == ItemKind.Separator) DrawSeparator(dc, s, px);
-            else if (s.Icon != null) dc.DrawImage(s.Icon.Get(s.Drawn.Width * px, _zoom == 0 && s.Presence == 1 && (Cfg.OpenLook != OpenLook.Focus || s.Lit is 0 or 1)), s.Drawn);
+            else if (s.Icon != null) dc.DrawImage(s.Icon.Get(s.Drawn.Width * px, _zoom == 0 && s.Presence == 1 && s.Small is 0 or 1 && (Cfg.OpenLook != OpenLook.Focus || s.Lit is 0 or 1)), s.Drawn);
             else dc.DrawRoundedRectangle(Br(Color.FromArgb(60, 140, 145, 155)), null, s.Drawn, 10, 10);
             if (s.Badge > 0) DrawBadge(dc, s, px);
             if (classic && Cfg.Mark != Mark.None && s.Windows.Count > 0) DrawDot(dc, s, px);
