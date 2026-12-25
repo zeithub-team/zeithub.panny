@@ -274,6 +274,27 @@ public sealed class SoundPanel : Flyout
     }
 }
 
+/// <summary>Who is running next to the clock, looked up now and then for the docks that show it.</summary>
+static class BackgroundApps
+{
+    public static volatile List<TrayPanel.App> Now = [];
+    static long _at = -100000;
+    static int _busy;
+    /// <summary>For tests: leave the list as it is.</summary>
+    public static bool Hold;
+
+    public static void Poll()
+    {
+        if (Hold || Environment.TickCount64 - _at < 3000 || Interlocked.Exchange(ref _busy, 1) == 1) return;
+        Task.Run(() =>
+        {
+            try { Now = TrayPanel.Read(); }
+            catch (Exception e) { App.Log(e); _at = Environment.TickCount64 + 60000; return; }
+            finally { _at = Math.Max(_at, Environment.TickCount64); _busy = 0; }
+        });
+    }
+}
+
 /// <summary>Programs that sit next to the clock. Windows 11 does not let others show the real icons, but it keeps a list of who has one.</summary>
 public sealed class TrayPanel : Flyout
 {
@@ -339,7 +360,7 @@ public sealed class TrayPanel : Flyout
     static string? Shell(App a) => a.AppId != null && Native.Item("shell:AppsFolder\\" + a.AppId) != null ? "shell:AppsFolder\\" + a.AppId : null;
 
     /// <summary>Its window if there is one; otherwise start it again, and it shows the window it has hidden.</summary>
-    static void Open(App a)
+    internal static void Open(App a)
     {
         if (Path.GetFileName(a.Exe).Equals("SecurityHealthSystray.exe", StringComparison.OrdinalIgnoreCase)) { WindowList.Launch(new DockItem { Path = "windowsdefender:", Name = a.Name }); return; }
         if (WindowList.Signal(a.Exe, a.Pids)) return;
@@ -360,9 +381,16 @@ public sealed class TrayPanel : Flyout
     void End(App a)
     {
         Hold = true;
-        var ok = Dialog.Ask(this, Loc.T($"Завершить «{a.Name}»?", $"End \"{a.Name}\"?"), Loc.T("Несохранённое в этой программе пропадёт.", "Unsaved work in it will be lost."), Loc.T("Завершить", "End"));
+        bool ok = End(this, a);
         Hold = false;
-        if (!ok) return;
+        if (ok) Fill();
+    }
+
+    /// <summary>Ask, then end every process of the program; false when the user said no.</summary>
+    internal static bool End(Window owner, App a)
+    {
+        var ok = Dialog.Ask(owner, Loc.T($"Завершить «{a.Name}»?", $"End \"{a.Name}\"?"), Loc.T("Несохранённое в этой программе пропадёт.", "Unsaved work in it will be lost."), Loc.T("Завершить", "End"));
+        if (!ok) return false;
         foreach (var id in a.Pids)
             try
             {
@@ -372,7 +400,7 @@ public sealed class TrayPanel : Flyout
             }
             catch (ArgumentException) { } // already gone
             catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception e) { Hold = true; Panny.App.Error(e.Message); Hold = false; break; } // runs as administrator
-        Fill();
+            catch (System.ComponentModel.Win32Exception e) { Panny.App.Error(e.Message); break; } // runs as administrator
+        return true;
     }
 }

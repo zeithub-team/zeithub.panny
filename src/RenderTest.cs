@@ -37,8 +37,10 @@ static class RenderTest
     public static void Run(string dir, Config c)
     {
         Directory.CreateDirectory(dir);
+        bool marks = Environment.GetCommandLineArgs().Contains("marks"); // only the marks of open programs, the rest takes a minute
         void Shot(string name, double? at, Action<Config>? set = null)
         {
+            if (marks && !name.StartsWith("o-")) return;
             var old = (c.Edge, c.Style, c.Shape, c.Opacity, c.Theme, c.FolderLook);
             set?.Invoke(c);
             bool hor = c.Edge is Edge.Bottom or Edge.Top;
@@ -55,6 +57,13 @@ static class RenderTest
             v.Measure(new Size(W, H)); v.Arrange(new Rect(0, 0, W, H));
             double depth = c.Gap + 20;
             v.Pointer = () => at is not { } a ? null : c.Edge switch { Edge.Bottom => new Point(a, H - depth), Edge.Top => new Point(a, depth), Edge.Left => new Point(depth, a), _ => new Point(W - depth, a) };
+            if (name.StartsWith("o-"))
+            {
+                // closed, open, active, three windows
+                int k = 0;
+                foreach (var s in v.Slots.Where(s => s.Item.Kind == ItemKind.App && s.Target.Folder == null)) { s.Windows = [.. Enumerable.Range(0, (k++ % 4) switch { 0 => 0, 3 => 3, _ => 1 }).Select(_ => new AppWindow(k, "", null, null))]; }
+                v.Foreground = 3;
+            }
             for (int i = 0; i < 90; i++) v.Step(1 / 60.0);
             v.InvalidateVisual(); v.UpdateLayout();
             Save(v, W, H, Path.Combine(dir, name + ".png"), true);
@@ -68,6 +77,13 @@ static class RenderTest
         foreach (var light in new[] { false, true })
             foreach (var id in new[] { "dusk", "aurora", "gold", "neon", "islands", "cells", "shelf", "retro", "line", "steel" })
                 Shot($"s-{(light ? "l" : "d")}-{id}", 600, x => { x.Style = id; x.Theme = light ? ThemeMode.Light : ThemeMode.Dark; x.Opacity = 0.9; });
+        foreach (var (look, _) in OpenMarks.All)
+            foreach (var (tag, edge, style, light) in new[] { ("r", Edge.Right, "mint", false), ("b", Edge.Bottom, "graphite", true) })
+            {
+                c.OpenLook = look;
+                if (c.Items.Count > 3) Shot($"o-{tag}-{(int)look:00}", null, x => { x.Edge = edge; x.Style = style; x.Theme = light ? ThemeMode.Light : ThemeMode.Dark; });
+            }
+        c.OpenLook = OpenLook.Classic;
         Shot("left", 450, x => { x.Edge = Edge.Left; x.Style = "shelf"; });
         foreach (var light in new[] { false, true })
         {
@@ -78,7 +94,8 @@ static class RenderTest
             for (int i = 0; i < win.Tabs.Length; i++)
             {
                 if (light && i > 1) break;
-                if (i == 0 && !light) win.Show(6); // the hiding page has branches of its own
+                if (marks && i != 1) continue;
+                if (i == 0 && !light) win.Show(7); // the hiding page has branches of its own
                 var page = win.Show(i);
                 ((System.Windows.Controls.ScrollViewer)page.Parent)?.SetValue(System.Windows.Controls.ContentControl.ContentProperty, null);
                 System.Windows.Documents.TextElement.SetFontFamily(page, win.FontFamily); System.Windows.Documents.TextElement.SetFontSize(page, 13);
@@ -86,6 +103,113 @@ static class RenderTest
                 Save(page, 585, page.DesiredSize.Height + 10, Path.Combine(dir, $"set-{(light ? "l" : "d")}-{i}.png"), false);
             }
         }
+        if (marks) MarksTest(Path.Combine(dir, "marks.txt"), c);
+    }
+
+    /// <summary>The page of open programs in a real window, and the change from one program to the other. For a separate desktop.</summary>
+    static void MarksTest(string file, Config c)
+    {
+        var log = new List<string>();
+        void Check(string n, bool ok, object? x = null) => log.Add($"{(ok ? "PASS" : "FAIL")} {n} {x}");
+        IEnumerable<DependencyObject> Tree(DependencyObject o)
+        {
+            yield return o;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) foreach (var x in Tree(VisualTreeHelper.GetChild(o, i))) yield return x;
+        }
+        c.Theme = ThemeMode.Dark; c.OpenLook = OpenLook.Classic; App.ApplyTheme(false);
+        var dock = new DockWindow(c); var second = new DockWindow(c.Another(Edge.Left));
+        App.Docks.Add(dock); App.Docks.Add(second); dock.Show(); second.Show(); Pump(600);
+        var set = new SettingsWindow(dock) { Height = 1000 }; set.Show(); Pump(300);
+        void Press(Func<System.Windows.Controls.Primitives.ButtonBase, bool> which)
+        {
+            var b = Tree(set).OfType<System.Windows.Controls.Primitives.ButtonBase>().First(which);
+            if (b is System.Windows.Controls.RadioButton r) r.IsChecked = true;
+            b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump(250);
+        }
+        bool Named(DependencyObject o, string n) => System.Windows.Automation.AutomationProperties.GetName(o) == n;
+        Press(b => b.Content as string == "Запущенные");
+        foreach (var (look, name) in OpenMarks.All) { Press(b => Named(b, name)); Check("tile " + look, c.OpenLook == look && Tree(set).OfType<System.Windows.Controls.RadioButton>().Any(r => Named(r, name) && r.IsChecked == true)); }
+        Press(b => Named(b, "Ореол"));
+        Press(b => b.Content as string == "Свой");
+        Press(b => Named(b, "#FF5FA8")); Check("ready colour", c.OpenColor == "#FF5FA8");
+        System.Windows.Controls.TextBox Code() => Tree(set).OfType<System.Windows.Controls.TextBox>().First(t => Named(t, "Код цвета"));
+        void Type(string s) { var t = Code(); t.Text = s; t.RaiseEvent(new System.Windows.Input.KeyboardFocusChangedEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, 0, t, t) { RoutedEvent = UIElement.LostKeyboardFocusEvent }); Pump(250); }
+        Type("12abef"); Check("any colour", c.OpenColor == "#12ABEF", c.OpenColor);
+        Type("zzz"); Check("nonsense is refused", c.OpenColor == "#12ABEF" && Code().Text == "#12ABEF");
+        var sl = Tree(set).OfType<System.Windows.Controls.Slider>().First(s => Named(s, "Яркость")); sl.Value = 0.6; Pump(900);
+        Check("strength", c.OpenPower == 0.6);
+        Save((Visual)set.Content, set.ActualWidth, set.ActualHeight, file + "-page.png", false);
+        Press(b => b.Content as string == "Сделать так во всех доках"); Check("all docks", second.Cfg is { OpenLook: OpenLook.Halo, OpenColor: "#12ABEF", OpenPower: 0.6 });
+        Pump(600); set.Close(); Check("saved", Config.Load() is { OpenLook: OpenLook.Halo, OpenColor: "#12ABEF" });
+        // from one program to the other
+        var v = new DockView { Cfg = c.Sample(OpenLook.Ring, 48), Style_ = DockStyle.Load("graphite", Edge.Bottom, false) };
+        for (int i = 1; i < 3; i++) v.Slots.Add(new Slot(new DockItem { Path = "x" }) { Windows = [new AppWindow(i, "", null, null)] });
+        v.Measure(new Size(600, 200)); v.Arrange(new Rect(0, 0, 600, 200)); v.Foreground = 1;
+        v.Step(0.016); Check("at once in the first picture", v.Slots[0].Lit == 1 && v.Slots[1].Lit == 0 && v.Slots[0].On == 1);
+        v.Foreground = 2; v.Step(0.05); Check("flows", v.Slots[0].Lit is > 0.1 and < 0.9 && v.Slots[1].Lit is > 0.1 and < 0.9, v.Slots[1].Lit);
+        int k = 0; while (v.Step(0.016) && k < 500) k++; Check("comes to rest", k < 120 && v.Slots[1].Lit == 1 && v.Slots[0].Lit == 0, k);
+        v.Slots[1].Windows = []; v.Step(1000); Check("a closed one is dark", v.Slots[1].On == 0 && v.Slots[1].Lit == 0);
+        v.Cfg.OpenFade = false; v.Foreground = 1; v.Step(0.001); Check("no fade: at once", v.Slots[0].Lit == 1);
+        // what one frame costs with 30 programs
+        foreach (var look in new[] { OpenLook.None, OpenLook.Bar, OpenLook.Halo, OpenLook.Neon })
+        {
+            var d = new DockView { Cfg = c.Sample(look, 48), Style_ = v.Style_ };
+            for (int i = 0; i < 30; i++) d.Slots.Add(new Slot(new DockItem { Path = "x" }) { Icon = null, Windows = [new AppWindow(i + 1, "", null, null)] });
+            d.Foreground = 5; d.Measure(new Size(2400, 200)); d.Arrange(new Rect(0, 0, 2400, 200)); d.Step(1000);
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 100; i++) { d.InvalidateVisual(); d.UpdateLayout(); }
+            Check("frame " + look, w.ElapsedMilliseconds / 100.0 < 5, $"{w.ElapsedMilliseconds / 100.0} ms");
+        }
+        // the dock of running programs: background ones are there, and with nothing to show it goes away
+        BackgroundApps.Hold = true;
+        var bc = c.Another(Edge.Right); bc.Items = []; bc.Running = bc.Background = true; bc.Style = "mint"; bc.OpenLook = OpenLook.Bar; bc.Hide = HideMode.Never;
+        var run = new DockWindow(bc); App.Docks.Add(run); run.Show();
+        var rv = (DockView)run.Content; Pump(300);
+        BackgroundApps.Now = [new TrayPanel.App(@"C:\Windows\System32\charmap.exe", null, "Фон", [])]; Pump(1500);
+        var bg = rv.Slots.FirstOrDefault(s => s is { Pinned: false, Leaving: false, Back: not null });
+        Check("a background program is in the dock", bg?.Item.Name == "Фон" && bg.On == 0.5 && !run.Empty && rv.HideAmount == 0, rv.Slots.Count);
+        Save(rv, run.ActualWidth, run.ActualHeight, file + "-back.png", true);
+        bc.NoBackground = [@"c:\windows\system32\CHARMAP.exe"]; Pump(2500);
+        Check("hidden by the user: the empty dock goes away", rv.Slots.Count == 0 && run.Empty && rv.HideAmount == 1, rv.HideAmount);
+        bc.NoBackground = []; Pump(2000);
+        Check("and comes back with the program", rv.Slots.Count == 1 && rv.HideAmount == 0, rv.HideAmount);
+        BackgroundApps.Hold = false; Pump(400); var sw = System.Diagnostics.Stopwatch.StartNew(); var real = TrayPanel.Read(); log.Add($"real background programs: {real.Count}, {sw.ElapsedMilliseconds} ms");
+        App.Docks.Remove(run); run.Close();
+        foreach (var d in new[] { dock, second }) { App.Docks.Remove(d); d.Close(); }
+        File.WriteAllLines(file, log);
+    }
+
+    /// <summary>An update from a stand-in for GitHub: the setup really runs, into a test folder, and closes this dock.</summary>
+    public static async void UpdateTest(string file, string root, string setupArgs)
+    {
+        void Log(string s) => File.AppendAllText(file, s + "\n");
+        try
+        {
+            string J(string tag, string name, string url, string? sha) => $$"""{"tag_name":"{{tag}}","html_url":"x","assets":[{"name":"{{name}}","browser_download_url":"{{url}}","size":5{{(sha == null ? "" : $",\"digest\":\"{sha}\"")}}}]}""";
+            const string good = "https://github.com/zeithub-team/zeithub.panny/releases/download/v0.2.0/s.exe"; var v = new Version(0, 1, 8);
+            void Check(string n, bool ok) => Log((ok ? "PASS " : "FAIL ") + n);
+            Check("newer", Updater.Read(J("v0.2.0", "zeithub.panny-setup-0.2.0.exe", good, "sha256:ab"), v)?.Version == new Version(0, 2, 0));
+            Check("0.1.10 is newer than 0.1.8", Updater.Read(J("v0.1.10", "zeithub.panny-setup-0.1.10.exe", good, "sha256:ab"), v) != null);
+            Check("the same", Updater.Read(J("v0.1.8", "zeithub.panny-setup-0.1.8.exe", good, "sha256:ab"), v) == null);
+            Check("older", Updater.Read(J("v0.1.7", "zeithub.panny-setup-0.1.7.exe", good, "sha256:ab"), v) == null);
+            Check("no checksum", Updater.Read(J("v0.2.0", "zeithub.panny-setup-0.2.0.exe", good, null), v) == null);
+            Check("another address", Updater.Read(J("v0.2.0", "zeithub.panny-setup-0.2.0.exe", "https://example.com/s.exe", "sha256:ab"), v) == null);
+            await Updater.Check(); Log("real GitHub: " + Updater.Status);
+            Updater.Pretend(root + "none/", ""); await Updater.Check(); Log("no server: " + Updater.Status);
+            Updater.Pretend(root + "bad/", ""); await Updater.Check(); await Updater.Install(); Log("damaged: " + Updater.Status + " note " + File.Exists(Path.Combine(Config.Dir, "update.txt")));
+            Updater.Pretend(root + "broken/", ""); await Updater.Check(); await Updater.Install(); Log("setup fails: " + Updater.Status + " note " + File.Exists(Path.Combine(Config.Dir, "update.txt")));
+            Check("a failed one is remembered", File.Exists(Path.Combine(Config.Dir, "update-failed.txt")));
+            Updater.Pretend(root + "good/", setupArgs); await Updater.Check(); Log("found: " + Updater.Status);
+            App.OpenUpdates(); Pump(500);
+            var set = Application.Current.Windows.OfType<SettingsWindow>().Single();
+            Save((Visual)set.Content, set.ActualWidth, set.ActualHeight, file + ".png", false);
+            string last = ""; Updater.Changed += () => { if (Updater.Status != last && (Updater.Status.EndsWith("0%") || !Updater.Status.EndsWith('%'))) Log("  " + (last = Updater.Status)); };
+            Application.Current.Exit += (_, _) => Log("closed by the setup");
+            // by itself, as a user who has left would see it
+            foreach (var f in Directory.GetFiles(Config.Dir, "update*.txt")) File.Delete(f);
+            Updater.Watch(() => Updates.Auto); await Task.Delay(40000); Log("FAIL still here: " + Updater.Status);
+        }
+        catch (Exception e) { Log(e.ToString()); }
     }
 
     /// <summary>Shows real windows, so run it on a separate desktop only.</summary>
@@ -165,6 +289,7 @@ static class RenderTest
             ((System.Windows.Controls.MenuItem)at).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
             m.IsOpen = false; Pump(700);
         }
+        App.Configs.ForEach(c => c.Background = false); // what sits next to the clock differs from computer to computer
         Pump(1200);
         Check("starts with three", App.Docks.Count == 3 && App.Configs.Count == 3);
         var third = App.Configs[2];

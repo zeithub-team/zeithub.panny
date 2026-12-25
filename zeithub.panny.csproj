@@ -11,7 +11,7 @@
     <RootNamespace>Panny</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\panny.ico</ApplicationIcon>
-    <Version>0.1.7</Version>
+    <Version>0.1.8</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- the setup is a project of its own -->
     <DefaultItemExcludes>$(DefaultItemExcludes);installer\**</DefaultItemExcludes>

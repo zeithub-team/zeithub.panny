@@ -25,6 +25,8 @@ public sealed class IconSet
         foreach (var s in Steps) _sizes[s] = Icons.Resize(master, s, s);
     }
 
+    public Color? Main() => OpenMarks.Main(_master);
+
     /// <param name="exact">Resting icon: a copy made for exactly this pixel size. Otherwise the nearest larger step.</param>
     public ImageSource Get(double pixels, bool exact)
     {

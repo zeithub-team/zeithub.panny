@@ -12,6 +12,8 @@ public enum DodgeWhat { Any, Active, Maximized }
 public enum Layer { Above, Desktop, Reserved }
 public enum MiddleClick { NewWindow, Close, None }
 public enum ThemeMode { Auto, Dark, Light }
+/// <summary>Auto: installed while nobody is at the computer.</summary>
+public enum Updates { Auto, Tell, Off }
 public enum Mark { Dot, Bar, None }
 public enum ItemKind { App, Separator, RecycleBin }
 
@@ -47,7 +49,7 @@ public class Config
     [JsonIgnore] public string Title => Name != "" ? Name : Loc.T("Док ", "Dock ") + (First ? "1" : System.IO.Path.GetFileNameWithoutExtension(FilePath).Replace("dock-", ""));
 
     /// <summary>These belong to the whole program, not to one dock.</summary>
-    static readonly string[] Shared = [nameof(Theme), nameof(Lang), nameof(HideDesktop), nameof(Hotkey), nameof(Categories), nameof(Order), nameof(Maximize), nameof(DesktopMenu)];
+    static readonly string[] Shared = [nameof(Theme), nameof(Lang), nameof(HideDesktop), nameof(Hotkey), nameof(Categories), nameof(Order), nameof(Maximize), nameof(DesktopMenu), nameof(Updates)];
 
     /// <summary>Take the common settings of another dock; true when something was different.</summary>
     public bool Follow(Config other)
@@ -118,15 +120,35 @@ public class Config
     public string Style { get; set; } = "graphite";
     public bool Labels { get; set; } = true;
     public bool Running { get; set; } = true;
+    /// <summary>With the open programs also those that only sit next to the clock.</summary>
+    public bool Background { get; set; } = true;
+    /// <summary>Background programs the user does not want to see in this dock.</summary>
+    public List<string> NoBackground { get; set; } = [];
     /// <summary>Programs started from the dock open maximized.</summary>
     public bool Maximize { get; set; } = true;
     /// <summary>A lit plate under everything that is open, brighter under the active program.</summary>
     public bool Glow { get; set; } = true;
     public Mark Mark { get; set; } = Mark.Dot;
+    /// <summary>How open programs are marked; Glow and Mark above belong to the classic look.</summary>
+    public OpenLook OpenLook { get; set; } = OpenLook.Classic;
+    public OpenPaint OpenPaint { get; set; } = OpenPaint.Auto;
+    public string OpenColor { get; set; } = "#00F5A0";
+    /// <summary>Strength of the marks, 0.3..1.</summary>
+    public double OpenPower { get; set; } = 1;
+    /// <summary>The mark flows from one program to the other instead of jumping.</summary>
+    public bool OpenFade { get; set; } = true;
+
+    /// <summary>This dock in small, for a sample in the settings.</summary>
+    public Config Sample(OpenLook look, double icon) => new()
+    {
+        Edge = Edge.Bottom, IconSize = icon, Zoom = 1, Spacing = 9, Padding = 8, Gap = 20, Radius = Math.Min(Radius, 11), Opacity = Math.Max(Opacity, 0.6), Style = Style, Theme = Theme, Shape = IconShape.Tile,
+        Labels = false, OpenLook = look, OpenPaint = OpenPaint, OpenColor = OpenColor, OpenPower = OpenPower, OpenFade = OpenFade, Glow = Glow, Mark = Mark, Speed = Speed
+    };
     /// <summary>Desktop icons are switched off while the dock runs; the files are not touched.</summary>
     public bool HideDesktop { get; set; }
     /// <summary>An entry in the right-click menu of the desktop.</summary>
     public bool DesktopMenu { get; set; } = true;
+    public Updates Updates { get; set; } = Updates.Auto;
     public ThemeMode Theme { get; set; } = ThemeMode.Auto;
     public IconShape Shape { get; set; } = IconShape.Tile;
     /// <summary>Our own folder, file manager and bin pictures instead of the system ones.</summary>
@@ -197,6 +219,7 @@ public class Config
         Spacing = Math.Clamp(Spacing, 0, 40); Padding = Math.Clamp(Padding, 4, 30); Gap = Math.Clamp(Gap, 0, 60);
         Offset = Math.Clamp(Offset, -100, 100); Opacity = Math.Clamp(Opacity, 0, 1); Radius = Math.Clamp(Radius, 0, 40);
         Speed = Math.Clamp(Speed, 0, 3); HideSpeed = Math.Clamp(HideSpeed, 0, 3); HideDelay = Math.Clamp(HideDelay, 0, 3); RevealDelay = Math.Clamp(RevealDelay, 0, 2); LabelSize = Math.Clamp(LabelSize, 9, 22);
+        OpenPower = Math.Clamp(OpenPower, 0.3, 1); OpenColor ??= ""; NoBackground ??= [];
         Items ??= [];
     }
 

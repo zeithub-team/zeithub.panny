@@ -20,7 +20,7 @@ public partial class App : Application
     public static void ToggleAll(bool show) => Docks.ForEach(d => d.Toggle(show));
 
     /// <summary>Docks at the same spot stand one behind another, in the order they were made.</summary>
-    public static double StackFor(DockWindow d) => d.Cfg.Reserve ? 0 : Docks.TakeWhile(x => x != d).Where(x => !x.Cfg.Reserve && d.Shares(x)).Sum(x => x.Cfg.Gap + x.Cfg.Depth);
+    public static double StackFor(DockWindow d) => d.Cfg.Reserve ? 0 : Docks.TakeWhile(x => x != d).Where(x => !x.Cfg.Reserve && !x.Empty && d.Shares(x)).Sum(x => x.Cfg.Gap + x.Cfg.Depth);
 
     /// <summary>Copy the common settings of one dock to the others.</summary>
     public static void Share(DockWindow from)
@@ -203,8 +203,16 @@ public partial class App : Application
         _tray = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(ico, Forms.SystemInformation.SmallIconSize), Text = "zeithub.panny", Visible = true };
         _tray.MouseUp += (_, m) => { if (m.Button == Forms.MouseButtons.Right) Docks[0].ShowMenu(null); else if (m.Button == Forms.MouseButtons.Left) OpenSettings(); };
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { ThemeChanged(cfg); Docks.ForEach(d => d.Apply()); });
+        void Balloon(string text) { _tray!.BalloonTipTitle = "zeithub.panny"; _tray.BalloonTipText = text; _tray.ShowBalloonTip(8000); }
+        _tray.BalloonTipClicked += (_, _) => { if (Updater.Found != null) OpenUpdates(); };
+        if (Updater.Finished() is { } done) Balloon(done ? Loc.T($"Обновлено до версии {Updater.Current}", $"Updated to version {Updater.Current}") : Loc.T("Обновить не получилось, работает прежняя версия", "The update failed, the previous version is running"));
+        Updater.News += v => Balloon(Loc.T($"Вышла версия {v}. Нажми, чтобы обновить", $"Version {v} is out. Click to update"));
+        // a dock with settings of its own is there for tests
+        if (!e.Args.Contains("--config")) Updater.Watch(() => Configs[0].Updates);
         if (e.Args.Contains("--settings")) OpenSettings();
 #if DEBUG
+        if (Array.IndexOf(e.Args, "--update") is >= 0 and var up)
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { try { RenderTest.UpdateTest(e.Args[up + 1], e.Args[up + 2], e.Args[up + 3]); } catch (Exception x) { Log(x); } });
         if (Array.IndexOf(e.Args, "--docks") is >= 0 and var dk)
             Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { try { RenderTest.DocksTest(e.Args[dk + 1]); } catch (Exception x) { Log(x); } Shutdown(); });
 #endif
@@ -253,6 +261,9 @@ public partial class App : Application
         }
         _settings.Activate();
     }
+
+    /// <summary>The settings at the place where the program is updated.</summary>
+    public static void OpenUpdates() { OpenSettings(); _settings!.GoUpdates(); }
 
     /// <summary>Something was changed from the dock's menu.</summary>
     public static void RefreshSettings() { if (_settings != null) ReopenSettings(); }

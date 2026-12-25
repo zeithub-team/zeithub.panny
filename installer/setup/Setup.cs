@@ -14,7 +14,7 @@ namespace PannySetup;
 public sealed class Options
 {
     public string Dir = Setup.DefaultDir;
-    public bool AutoStart = Setup.AutoStartNow, Desktop, Fill = !Setup.HasConfig;
+    public bool AutoStart = Setup.AutoStartNow, Desktop = Setup.HasDesktop, Fill = !Setup.HasConfig;
 }
 
 /// <summary>What the setup does, without its windows. For the current user only, no administrator rights.</summary>
@@ -52,6 +52,8 @@ public static class Setup
             return Path.Combine(Folder(Environment.SpecialFolder.LocalApplicationData), "Programs", Name);
         }
     }
+    /// <summary>An update must not take away the shortcut the user has.</summary>
+    public static bool HasDesktop => File.Exists(DesktopLink);
     public static bool Installed => File.Exists(Path.Combine(DefaultDir, ExeName));
 
     /// <summary>On for a first install; later as the user left it.</summary>

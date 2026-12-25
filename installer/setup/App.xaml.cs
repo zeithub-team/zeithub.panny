@@ -17,6 +17,8 @@ public partial class App : Application
             int code = 0;
             try { if (e.Args.Contains("--uninstall")) Setup.Uninstall(false); else Setup.Install(new Options(), (_, _, _) => { }); }
             catch (Exception x) { Console.Error.WriteLine(x.Message); code = 1; }
+            // "--start": an update from the dock itself; when it failed, the old one comes back
+            if (e.Args.Contains("--start") && Setup.Installed) Setup.Start(Setup.DefaultDir);
             Shutdown(code);
             return;
         }

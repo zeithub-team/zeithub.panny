@@ -254,10 +254,35 @@ public sealed class DockWindow : Window
                 }
                 map[s] = [.. g];
             }
+        // programs without a window, only sitting next to the clock
+        var back = new Dictionary<Slot, TrayPanel.App>();
+        if (Cfg.Running && Cfg.Background)
+        {
+            BackgroundApps.Poll();
+            foreach (var a in BackgroundApps.Now)
+            {
+                if (_windows.Any(w => string.Equals(w.Exe, a.Exe, StringComparison.OrdinalIgnoreCase)) || Cfg.NoBackground.Contains(a.Exe, StringComparer.OrdinalIgnoreCase)) continue;
+                var w = new AppWindow(IntPtr.Zero, a.Name, a.Exe, a.AppId);
+                var s = pinned.FirstOrDefault(p => p.Target.SameId(w) || p.Target.SameExe(w)) ?? _view.Slots.FirstOrDefault(x => !x.Pinned && !x.Leaving && x.Parent == null && (x.Key == w.Key || string.Equals(x.Target.Exe, a.Exe, StringComparison.OrdinalIgnoreCase)));
+                if (s == null)
+                {
+                    var item = ItemFor(w); item.Name = a.Name;
+                    s = new Slot(item) { Pinned = false, Key = w.Key, Presence = IsLoaded && _tick > 0 ? 0 : 1 };
+                    s.Target.Exe = a.Exe; s.Target.AppId = a.AppId;
+                    LoadIcon(s);
+                    _view.Slots.Insert(TailIndex(), s);
+                    changed = true;
+                }
+                back[s] = a;
+            }
+        }
         foreach (var s in _view.Slots)
         {
             var l = map.GetValueOrDefault(s) ?? [];
-            if (!s.Leaving && !s.Pinned && s.Parent == null && l.Count == 0 && s != _pressed) { s.Leaving = true; changed = true; }
+            var b = back.GetValueOrDefault(s);
+            if (b == null != (s.Back == null)) changed = true;
+            s.Back = b;
+            if (!s.Leaving && !s.Pinned && s.Parent == null && l.Count == 0 && b == null && s != _pressed) { s.Leaving = true; changed = true; }
             if (s.Windows.Count == 0 && l.Count > 0) s.Bounce = -1;
             if (s.Windows.Count != l.Count) changed = true;
             s.Windows = l;
@@ -279,6 +304,9 @@ public sealed class DockWindow : Window
     /// <summary>An item dragged here from another dock.</summary>
     public void Accept(DockItem i, POINT at) => Add(i, _view.IndexAt(ToView(at)));
 
+    /// <summary>A dock for running programs with nothing running steps aside altogether; its settings bring it back.</summary>
+    public bool Empty => Cfg.Running && _view.Slots.Count == 0 && _placeholder == null && !App.SettingsFor(this);
+
     void Place(bool force)
     {
         var sc = CurrentScreen();
@@ -286,7 +314,7 @@ public sealed class DockWindow : Window
         _screen = new RECT { Left = f.Left, Top = f.Top, Right = f.Right, Bottom = f.Bottom };
         _scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         // inside our own strip, or at the border of what the taskbar and other strips leave
-        if (Cfg.Reserve && _manual != true)
+        if (Cfg.Reserve && _manual != true && !Empty)
         {
             if (_strip == null) { _strip = new ScreenStrip(); _strip.Moved += () => Place(true); }
             if (_strip.Set(Cfg.Edge, _screen, (int)Math.Ceiling((Cfg.Gap + Cfg.Depth + Math.Min(Cfg.Gap, 8)) * _scale)))
@@ -500,7 +528,7 @@ public sealed class DockWindow : Window
         if (hold || !may && Cfg.OnTop) _leftAt = now;
         bool left = !hold && now - _leftAt > Cfg.HideDelay * 1000;
         if (!Cfg.OnTop && _raised && left) Raise(false);
-        bool want = _manual ?? (may && left);
+        bool want = Empty || (_manual ?? (may && left));
         if (want != _view.WantHidden) { _view.WantHidden = want; _view.Wake(); }
         // the mouse can leave without an event when a window opens above the dock
         if (_view.Inside != (ViewCursor() is { } v && _view.HideAmount < 0.5 && _view.Hit(v))) _view.Wake();
@@ -587,6 +615,7 @@ public sealed class DockWindow : Window
             if (view == FolderView.Accordion) Unfold(s, folder); else OpenStack(s, folder, view);
             return;
         }
+        if (s is { Windows.Count: 0, Back: { } hidden } && Keyboard.Modifiers != ModifierKeys.Shift) { TrayPanel.Open(hidden); return; }
         if (s.Windows.Count == 0 || Keyboard.Modifiers == ModifierKeys.Shift || !Native.IsWindowVisible(s.Windows[0].Handle)) { Start(s); return; }
         var fg = Native.GetForegroundWindow();
         if (s.Windows.All(w => w.Handle != fg)) WindowList.Activate(s.Windows[0].Handle);
@@ -968,12 +997,17 @@ public sealed class DockWindow : Window
             else
             {
                 if (s.Target.Folder is { } dir) m.Items.Add(Item(Loc.T("Открыть в Проводнике", "Open in Explorer"), () => Process.Start("explorer.exe", $"\"{dir}\"")));
-                else m.Items.Add(Item(s.Windows.Count > 0 ? Loc.T("Новое окно", "New window") : Loc.T("Открыть", "Open"), () => Start(s)));
+                else m.Items.Add(Item(s.Windows.Count > 0 ? Loc.T("Новое окно", "New window") : Loc.T("Открыть", "Open"), () => { if (s is { Windows.Count: 0, Back: { } h }) TrayPanel.Open(h); else Start(s); }));
                 var file = s.Target.Exe ?? s.Item.Path;
                 if (File.Exists(file) || Directory.Exists(file))
                     m.Items.Add(Item(Loc.T("Показать в папке", "Show in folder"), () => Process.Start("explorer.exe", $"/select,\"{file}\"")));
                 if (s.Windows.Count > 0)
                     m.Items.Add(Item(s.Windows.Count == 1 ? Loc.T("Закрыть окно", "Close window") : Loc.T("Закрыть все окна", "Close all windows"), () => s.Windows.ForEach(w => WindowList.Close(w.Handle))));
+                else if (s.Back is { } b)
+                {
+                    m.Items.Add(Item(Loc.T("Завершить…", "End…"), () => Dispatcher.BeginInvoke(() => TrayPanel.End(this, b))));
+                    if (!s.Pinned) m.Items.Add(Item(Loc.T("Не показывать здесь", "Do not show here"), () => { Cfg.NoBackground = [.. Cfg.NoBackground, b.Exe]; Cfg.Save(); RefreshWindows(); App.RefreshSettings(); }));
+                }
             }
             if (s.Item.Kind == ItemKind.App && !Quick.Is(s.Item.Path) && !s.Item.Path.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                 m.Items.Add(Item(Loc.T("Меню Windows…", "Windows menu…"), () => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => ShowShellMenu(s, false))));
@@ -1033,6 +1067,7 @@ public sealed class DockWindow : Window
             m.Items.Add(Item(Cfg.Locked ? Loc.T("Разрешить перетаскивание", "Unlock the items") : Loc.T("Запретить перетаскивание", "Lock the items"), () => Set(() => Cfg.Locked = !Cfg.Locked)));
             Line();
         }
+        if (Updater.Found is { } news) m.Items.Add(Item(Loc.T($"Обновить до {news.Version}", $"Update to {news.Version}"), () => Dispatcher.BeginInvoke(App.OpenUpdates)));
         m.Items.Add(Item(Loc.T("Настройки", "Settings"), () => App.OpenSettings(this)));
         if (App.Docks.Count > 1) m.Items.Add(Item(Loc.T($"Закрыть «{Cfg.Title}»", $"Close \"{Cfg.Title}\""), () => App.CloseDock(Cfg)));
         m.Items.Add(Item(App.Docks.Count > 1 ? Loc.T("Выйти из всех доков", "Quit all docks") : Loc.T("Выход", "Quit"), () => Application.Current.Shutdown()));

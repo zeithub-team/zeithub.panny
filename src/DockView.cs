@@ -13,6 +13,8 @@ public sealed class Slot(DockItem item)
     public IconSet? Icon;
     public Target Target = new();
     public List<AppWindow> Windows = [];
+    /// <summary>Running without a window, next to the clock.</summary>
+    public TrayPanel.App? Back;
     /// <summary>0..1, grows when the item appears and shrinks when it leaves.</summary>
     public double Presence = 1;
     /// <summary>Remaining distance to the place it belongs, after a reorder.</summary>
@@ -25,6 +27,11 @@ public sealed class Slot(DockItem item)
     public IntPtr Window;
     /// <summary>A number in the corner; 0: none.</summary>
     public int Badge;
+    /// <summary>How open and how active the program is drawn, 0..1; negative: not drawn yet.</summary>
+    public double On = -1, Lit;
+    (IconSet? of, Color? color) _main;
+    /// <summary>The main colour of the icon, worked out once.</summary>
+    public Color? Main { get { if (_main.of != Icon) _main = (Icon, Icon?.Main()); return _main.color; } }
     public double Left, Right; // resting cell, along the edge
     public Rect Drawn;
 }
@@ -219,6 +226,9 @@ public sealed class DockView : FrameworkElement
                 busy = true;
                 if (s.Leaving && s.Presence == 0) { Slots.RemoveAt(i); continue; }
             }
+            double on = s.Windows.Count > 0 ? 1 : s.Back != null ? 0.5 : 0, lit = Active(s) ? 1 : 0;
+            if (s.On < 0 || !Cfg.OpenFade) { if (s.On != on || s.Lit != lit) busy = true; s.On = on; s.Lit = lit; }
+            else { busy |= Approach(ref s.On, on, dt, 0.09); busy |= Approach(ref s.Lit, lit, dt, 0.09); }
             if (s.Shift != 0) { s.Shift *= Math.Exp(-dt / 0.06); if (Math.Abs(s.Shift) < 0.2) s.Shift = 0; busy = true; }
             if (s.Bounce >= 0) { s.Bounce += real; busy = true; if (s.Bounce > 1.5) s.Bounce = -1; }
         }
@@ -239,6 +249,12 @@ public sealed class DockView : FrameworkElement
             double k = w > 0.01 ? (r - l) / w : 1, size = IconSize * k * (0.4 + 0.6 * Ease(s.Presence));
             double mid = (l + r) / 2 + s.Shift, d = Cfg.Base + Pad - slide;
             if (s.Bounce >= 0) d += Math.Abs(Math.Sin(s.Bounce / 0.5 * Math.PI)) * IconSize * 0.3 * (1 - s.Bounce / 1.5);
+            if (Cfg.OpenLook == OpenLook.Focus && s.Lit > 0 && _zoom < 1)
+            {
+                // the active one is larger, as far as the neighbours leave room
+                double more = Math.Min(size * 0.16, Spacing + size * 0.04) * s.Lit * (1 - _zoom);
+                size += more; d -= Math.Min(more / 2, Pad * 0.3);
+            }
             var q = Map(mid - size / 2, mid + size / 2, d, d + size);
             // whole pixels at rest: this is what keeps small icons sharp
             if (rest && s.Shift == 0) { double n = Math.Round(size * px) / px; q = new Rect(Math.Round(q.X * px) / px, Math.Round(q.Y * px) / px, n, n); }
@@ -269,6 +285,26 @@ public sealed class DockView : FrameworkElement
         Wake();
     }
 
+    bool Active(Slot s) => Foreground != IntPtr.Zero && s.Windows.Any(w => w.Handle == Foreground);
+
+    /// <summary>In the focus look closed programs step back until the mouse comes; folders and tools stay as they are.</summary>
+    double Dim(Slot s) => s is { Pinned: false, Back: not null, Windows.Count: 0 } ? 1 - (1 - _zoom) * 0.4 : Cfg.OpenLook != OpenLook.Focus || s.Item.Kind != ItemKind.App || s.Target.Folder != null || Quick.Is(s.Item.Path) || s.Parent != null ? 1
+        : 1 - (1 - _zoom) * (1 - (0.45 + 0.4 * Math.Max(0, s.On) + 0.15 * s.Lit));
+
+    bool LightPanel => (Style_.Dot.R + Style_.Dot.G + Style_.Dot.B) / 3 < 110; // dark marks: a light panel
+
+    OpenMarks Marks()
+    {
+        bool plain = Style_ is { Form: Form.Panel, Skin: null, Glass: false };
+        return new()
+        {
+            Look = Cfg.OpenLook, Edge = Cfg.Edge, Pad = Pad, Spacing = Spacing, Px = Px, Power = Cfg.OpenPower, Light = LightPanel, Round = Cfg.Shape == IconShape.Circle,
+            Body = Body, Corner = plain ? (Style_.Round >= 0 ? Style_.Round : Cfg.Radius * _k) : Style_.Glass ? 8 : -1, Bare = Style_.Glass || Style_.NoBody || Style_.Skin != null
+        };
+    }
+
+    OpenMarks.One Mark_(Slot s) => new(s.Drawn, OpenMarks.Pick(Cfg, LightPanel, Style_.Dot, () => s.Main), Math.Max(0, s.On) * Ease(s.Presence), s.Lit, s.Windows.Count);
+
     static SolidColorBrush Br(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
     protected override void OnRender(DrawingContext dc)
@@ -293,18 +329,24 @@ public sealed class DockView : FrameworkElement
             i = n;
         }
 
-        if (Cfg.Glow) DrawOpen(dc, px);
+        bool classic = Cfg.OpenLook == OpenLook.Classic;
+        var marks = classic || Cfg.OpenLook == OpenLook.None ? null : Marks();
+        bool Marked(Slot s) => s is { Hidden: false, Placeholder: false, Presence: > 0, On: > 0 } && s.Item.Kind != ItemKind.Separator;
+        if (classic && Cfg.Glow) DrawOpen(dc, px);
+        else if (marks != null) foreach (var s in Slots) if (Marked(s)) marks.Under(dc, Mark_(s));
 
         foreach (var s in Slots)
         {
             if (s.Hidden || s.Placeholder || s.Presence <= 0) continue;
-            if (s.Presence < 1) dc.PushOpacity(Ease(s.Presence));
+            double seen = Ease(s.Presence) * Dim(s);
+            if (seen < 1) dc.PushOpacity(seen);
             if (s.Item.Kind == ItemKind.Separator) DrawSeparator(dc, s, px);
-            else if (s.Icon != null) dc.DrawImage(s.Icon.Get(s.Drawn.Width * px, _zoom == 0 && s.Presence == 1), s.Drawn);
+            else if (s.Icon != null) dc.DrawImage(s.Icon.Get(s.Drawn.Width * px, _zoom == 0 && s.Presence == 1 && (Cfg.OpenLook != OpenLook.Focus || s.Lit is 0 or 1)), s.Drawn);
             else dc.DrawRoundedRectangle(Br(Color.FromArgb(60, 140, 145, 155)), null, s.Drawn, 10, 10);
             if (s.Badge > 0) DrawBadge(dc, s, px);
-            if (Cfg.Mark != Mark.None && s.Windows.Count > 0) DrawDot(dc, s, px);
-            if (s.Presence < 1) dc.Pop();
+            if (classic && Cfg.Mark != Mark.None && s.Windows.Count > 0) DrawDot(dc, s, px);
+            if (seen < 1) dc.Pop();
+            if (marks != null && Marked(s)) marks.Over(dc, Mark_(s));
         }
         if (_label > 0.01 && _labelSlot is { } ls && Slots.Contains(ls)) DrawLabel(dc, ls, px);
     }

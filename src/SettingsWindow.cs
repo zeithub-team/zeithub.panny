@@ -38,8 +38,11 @@ public sealed class SettingsWindow : Window
     readonly DockWindow _dock;
     readonly Config _c;
     readonly StackPanel _page = new() { Margin = new Thickness(22, 4, 16, 22) };
+    readonly StackPanel _nav = new() { Margin = new Thickness(10, 12, 10, 12) };
     readonly ScrollViewer _scroll;
     readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    /// <summary>The samples follow a slider when it stops: a rebuild would take it out of the hand.</summary>
+    readonly DispatcherTimer _samples = new() { Interval = TimeSpan.FromMilliseconds(500) };
     StackPanel _card = null!;
     static int _tab; // survives a language or theme change
 
@@ -60,8 +63,8 @@ public sealed class SettingsWindow : Window
         Ui.Dress(this);
         Title = "zeithub.panny"; Width = 780; Height = 660; MinWidth = 780; MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Tabs = [(T("Стиль", "Style"), Look), (T("Иконки", "Icons"), IconsTab), (T("Папки", "Folders"), Folders), (T("Анимация", "Animation"), Motion), (T("Док и место", "Dock and place"), Place), (T("Прятание", "Hiding"), Hiding), (T("Поведение", "Behaviour"), Behaviour), (T("Элементы", "Items"), Items)];
-        var nav = new StackPanel { Margin = new Thickness(10, 12, 10, 12) };
+        Tabs = [(T("Стиль", "Style"), Look), (T("Запущенные", "Open programs"), OpenTab), (T("Иконки", "Icons"), IconsTab), (T("Папки", "Folders"), Folders), (T("Анимация", "Animation"), Motion), (T("Док и место", "Dock and place"), Place), (T("Прятание", "Hiding"), Hiding), (T("Поведение", "Behaviour"), Behaviour), (T("Элементы", "Items"), Items)];
+        var nav = _nav;
         for (int i = 0; i < Tabs.Length; i++)
         {
             int n = i;
@@ -80,8 +83,9 @@ public sealed class SettingsWindow : Window
         _scroll = new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         DockPanel.SetDock(side, Dock.Left);
         Content = new DockPanel { Children = { side, _scroll } };
+        _samples.Tick += (_, _) => { if (System.Windows.Input.Mouse.LeftButton == System.Windows.Input.MouseButtonState.Pressed) return; _samples.Stop(); if (IsLoaded) Rebuild(); };
         _save.Tick += (_, _) => { _save.Stop(); _c.Save(); };
-        Closed += (_, _) => { _save.Stop(); _c.Save(); };
+        Closed += (_, _) => { _samples.Stop(); _save.Stop(); _c.Save(); };
         Show(_tab);
     }
 
@@ -152,9 +156,126 @@ public sealed class SettingsWindow : Window
         Slide(T("Поля панели", "Panel padding"), 4, 30, 1, () => _c.Padding, v => _c.Padding = v);
         Slide(T("Расстояние между иконками", "Space between icons"), 0, 40, 1, () => _c.Spacing, v => _c.Spacing = v);
         Toggle(T("Открывать программы на весь экран", "Open programs maximized"), T("Когда они запускаются из дока", "When they are started from the dock"), () => _c.Maximize, v => _c.Maximize = v);
-        Toggle(T("Подсвечивать открытые программы", "Light up open programs"), T("Активная выделяется ярче", "The active one is brighter"), () => _c.Glow, v => _c.Glow = v);
-        Choice(T("Отметка запущенных", "Running mark"), [(Mark.Dot, T("Точка", "Dot")), (Mark.Bar, T("Черта", "Bar")), (Mark.None, T("Нет", "None"))], () => _c.Mark, v => _c.Mark = v);
     }
+
+    /// <summary>Which version this is, and the way to a newer one.</summary>
+    void UpdateCard()
+    {
+        Section(T("Обновления", "Updates"));
+        var state = Ui.Text("", true, 12);
+        var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 12, 6), Children = { Ui.Text(T("Версия ", "Version ") + Updater.Current), state } };
+        var news = Ui.Button(T("Что нового", "What's new"), Updater.OpenPage);
+        var check = Ui.Button(T("Проверить", "Check"), () => _ = Updater.Check());
+        var get = Ui.Button(Updater.Installed ? T("Обновить", "Update") : T("Скачать", "Download"), () => _ = Updater.Install(), true);
+        news.Margin = check.Margin = new Thickness(0, 0, 8, 0);
+        void Draw()
+        {
+            state.Text = Updater.Status; state.Visibility = Updater.Status == "" ? Visibility.Collapsed : Visibility.Visible;
+            check.IsEnabled = get.IsEnabled = !Updater.Busy;
+            news.Visibility = get.Visibility = Updater.Found != null ? Visibility.Visible : Visibility.Collapsed;
+            check.Visibility = Updater.Found == null ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Draw();
+        // only while this page is on screen
+        t.Loaded += (_, _) => { Updater.Changed -= Draw; Updater.Changed += Draw; Draw(); };
+        t.Unloaded += (_, _) => Updater.Changed -= Draw;
+        Row(t, new StackPanel { Orientation = Orientation.Horizontal, Children = { news, check, get } });
+        Choice(T("Новые версии", "New versions"), [(Panny.Updates.Auto, T("Ставить самой", "Install by itself")), (Panny.Updates.Tell, T("Только сообщать", "Only tell")), (Panny.Updates.Off, T("Выключено", "Off"))], () => _c.Updates, v => _c.Updates = v, true);
+        if (_c.Updates == Panny.Updates.Auto)
+        {
+            var hint = Ui.Text(T("Ставится, когда ты не за компьютером хотя бы 3 минуты. Доки и настройки остаются.", "Installed when you have been away for at least 3 minutes. Docks and settings stay."), true, 12);
+            hint.Margin = new Thickness(0, 0, 0, 10); _card.Children.Add(hint);
+        }
+    }
+
+    public void GoUpdates()
+    {
+        int n = Array.FindIndex(Tabs, x => x.build == Behaviour);
+        ((RadioButton)_nav.Children[n]).IsChecked = true;
+        Activate();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => _page.Children.OfType<TextBlock>().FirstOrDefault(x => x.Text == T("Обновления", "Updates"))?.BringIntoView());
+    }
+
+    static readonly string[] Palette = ["#00F5A0", "#2EC5FF", "#4C8DFF", "#9C82FF", "#FF5FA8", "#FF5A5A", "#FF9A3D", "#FFD54A", "#FFFFFF"];
+
+    /// <summary>How open programs and the active one look in the dock.</summary>
+    void OpenTab()
+    {
+        void Later() => Dispatcher.BeginInvoke(() => { if (IsLoaded) Rebuild(); });
+        Section(T("Как отмечать запущенные программы", "How open programs are marked"));
+        var tiles = new WrapPanel { Margin = new Thickness(0, 12, -8, 4) };
+        foreach (var (look, name) in OpenMarks.All)
+        {
+            var p = new StackPanel();
+            p.Children.Add(new Border { Height = 78, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(6), Background = Wall(), Child = new OpenPreview(_c, look), ClipToBounds = true });
+            p.Children.Add(new TextBlock { Text = name, FontSize = 12, Margin = new Thickness(8, 5, 8, 7), TextTrimming = TextTrimming.CharacterEllipsis });
+            var r = new RadioButton { Content = p, Style = (Style)Application.Current.Resources["StyleTile"], GroupName = "open", IsChecked = _c.OpenLook == look };
+            System.Windows.Automation.AutomationProperties.SetName(r, name);
+            r.Click += (_, _) => { _c.OpenLook = look; Changed(); Later(); };
+            tiles.Children.Add(r);
+        }
+        _card.Children.Add(tiles);
+        if (App.Docks.Count > 1)
+            Buttons(Ui.Button(T("Сделать так во всех доках", "Use in all docks"), () =>
+            {
+                foreach (var d in App.Docks.Where(d => d != _dock))
+                {
+                    (d.Cfg.OpenLook, d.Cfg.OpenPaint, d.Cfg.OpenColor, d.Cfg.OpenPower, d.Cfg.OpenFade, d.Cfg.Glow, d.Cfg.Mark) = (_c.OpenLook, _c.OpenPaint, _c.OpenColor, _c.OpenPower, _c.OpenFade, _c.Glow, _c.Mark);
+                    d.Cfg.Save(); d.Apply();
+                }
+            }));
+        if (_c.OpenLook != OpenLook.None) Section(T("Подстройка", "Fine tuning"));
+        if (_c.OpenLook == OpenLook.Classic)
+        {
+            Toggle(T("Подсвечивать открытые программы", "Light up open programs"), T("Активная выделяется ярче", "The active one is brighter"), () => _c.Glow, v => { _c.Glow = v; Later(); });
+            Choice(T("Отметка", "Mark"), [(Mark.Dot, T("Точка", "Dot")), (Mark.Bar, T("Черта", "Bar")), (Mark.None, T("Нет", "None"))], () => _c.Mark, v => _c.Mark = v, true);
+        }
+        else if (_c.OpenLook != OpenLook.None)
+        {
+            // the colour dash is about the colour of the icon, there is nothing to choose
+            if (_c.OpenLook != OpenLook.ColorBar)
+                Choice(T("Цвет", "Colour"), [(OpenPaint.Auto, T("Как в образце", "Suits the look")), (OpenPaint.Panel, T("Как у панели", "From the panel")), (OpenPaint.Icon, T("С иконки", "From the icon")), (OpenPaint.Own, T("Свой", "Own"))], () => _c.OpenPaint, v => _c.OpenPaint = v, true);
+            if (_c.OpenPaint == OpenPaint.Own && _c.OpenLook != OpenLook.ColorBar) Colours(Later);
+            Slide(T("Яркость", "Strength"), 0.3, 1, 0.05, () => _c.OpenPower, v => { _c.OpenPower = v; _samples.Stop(); _samples.Start(); }, v => $"{v * 100:0}%");
+            Toggle(T("Плавный переход", "Smooth change"), T("Отметка перетекает, когда меняется активная программа", "The mark flows when another program becomes active"), () => _c.OpenFade, v => { _c.OpenFade = v; Later(); });
+        }
+        Section(T("Что показывать", "What to show"));
+        Toggle(T("Показывать запущенные программы", "Show running programs"), T("Даже если они не закреплены в доке", "Even when they are not kept in the dock"), () => _c.Running, v => { _c.Running = v; Later(); });
+        if (!_c.Running) return;
+        Toggle(T("И те, что работают в фоне", "And those in the background"), T("Без окна, только значок у часов. В доке они бледнее", "Without a window, only an icon next to the clock. They are paler in the dock"), () => _c.Background, v => { _c.Background = v; Later(); });
+        if (_c.Background && _c.NoBackground.Count > 0)
+            Buttons(Ui.Button(T($"Вернуть скрытые: {_c.NoBackground.Count}", $"Bring back hidden ones: {_c.NoBackground.Count}"), () => { _c.NoBackground = []; Changed(); Later(); }));
+    }
+
+    /// <summary>Own colour: ready ones and a field for any other.</summary>
+    void Colours(Action later)
+    {
+        var p = new StackPanel { Orientation = Orientation.Horizontal };
+        void Set(string v) { _c.OpenColor = v; Changed(); later(); }
+        foreach (var x in Palette)
+        {
+            bool now = string.Equals(x, _c.OpenColor, StringComparison.OrdinalIgnoreCase);
+            var dot = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(OpenMarks.Parse(x, Colors.White)), BorderBrush = Ui.Res(now ? "Text" : "Off"), BorderThickness = new Thickness(now ? 2.5 : 1), Cursor = System.Windows.Input.Cursors.Hand };
+            var b = new Button { Content = dot, Padding = new Thickness(2), Margin = new Thickness(0, 0, 3, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), ToolTip = x };
+            System.Windows.Automation.AutomationProperties.SetName(b, x);
+            b.Click += (_, _) => Set(x);
+            p.Children.Add(b);
+        }
+        var t = new TextBox { Text = _c.OpenColor, Width = 84, Margin = new Thickness(8, 0, 0, 0), MaxLength = 7, ToolTip = T("Любой цвет: #RRGGBB", "Any colour: #RRGGBB") };
+        System.Windows.Automation.AutomationProperties.SetName(t, T("Код цвета", "Colour code"));
+        void Take()
+        {
+            var v = "#" + t.Text.Trim().TrimStart('#').ToUpperInvariant();
+            if (v == _c.OpenColor) return;
+            if (System.Text.RegularExpressions.Regex.IsMatch(v, "^#[0-9A-F]{6}$")) Set(v); else t.Text = _c.OpenColor;
+        }
+        t.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Take(); };
+        t.LostKeyboardFocus += (_, _) => Take();
+        p.Children.Add(t);
+        Row(Ui.Text(T("Свой цвет", "Own colour")), p);
+    }
+
+    Brush Wall() => _c.Light ? new LinearGradientBrush(Color.FromRgb(0xA9, 0xC6, 0xDC), Color.FromRgb(0xDC, 0xC3, 0xD0), 45) : new LinearGradientBrush(Color.FromRgb(0x3E, 0x5E, 0x7A), Color.FromRgb(0x72, 0x58, 0x70), 45);
 
     void IconsTab()
     {
@@ -272,8 +393,8 @@ public sealed class SettingsWindow : Window
         Choice(T("Средняя кнопка", "Middle button"), [(MiddleClick.NewWindow, T("Новое окно", "New window")), (MiddleClick.Close, T("Закрыть", "Close")), (MiddleClick.None, T("Ничего", "Nothing"))], () => _c.Middle, v => _c.Middle = v);
         Toggle(T("Колесо листает окна программы", "The wheel goes through a program's windows"), null, () => _c.Wheel, v => _c.Wheel = v);
         Section(T("Элементы", "Items"));
-        Toggle(T("Показывать запущенные программы", "Show running programs"), T("Даже если они не закреплены в доке", "Even when they are not kept in the dock"), () => _c.Running, v => _c.Running = v);
         Toggle(T("Запретить перетаскивание", "Lock the items"), null, () => _c.Locked, v => _c.Locked = v);
+        UpdateCard();
         Section(T("Программа", "Program"));
         Toggle(T("Запускать вместе с Windows", "Start with Windows"), null, () => Config.AutoStart, v => Config.AutoStart = v);
         Toggle(T("Пункт в меню рабочего стола", "Entry in the desktop menu"), T("Правая кнопка на рабочем столе; в Windows 11 — под «Показать дополнительные параметры»", "Right click on the desktop; in Windows 11 it is under \"Show more options\""), () => _c.DesktopMenu, v => { _c.DesktopMenu = v; DesktopMenu.Set(v); });
@@ -386,7 +507,7 @@ public sealed class SettingsWindow : Window
     RadioButton Tile(DockStyle s)
     {
         var p = new StackPanel();
-        p.Children.Add(new Border { Height = 58, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(6), Background = _c.Light ? new LinearGradientBrush(Color.FromRgb(0xA9, 0xC6, 0xDC), Color.FromRgb(0xDC, 0xC3, 0xD0), 45) : new LinearGradientBrush(Color.FromRgb(0x3E, 0x5E, 0x7A), Color.FromRgb(0x72, 0x58, 0x70), 45), Child = new StylePreview(DockStyle.Load(s.Id, Edge.Bottom, _c.Light)), ClipToBounds = true });
+        p.Children.Add(new Border { Height = 58, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(6), Background = Wall(), Child = new StylePreview(DockStyle.Load(s.Id, Edge.Bottom, _c.Light)), ClipToBounds = true });
         p.Children.Add(new TextBlock { Text = s.Name, FontSize = 12, Margin = new Thickness(8, 5, 8, 7), TextTrimming = TextTrimming.CharacterEllipsis });
         var r = new RadioButton { Content = p, Style = (Style)Application.Current.Resources["StyleTile"], GroupName = "style", IsChecked = _c.Style == s.Id };
         r.Click += (_, _) => { _c.Style = s.Id; Changed(); Dispatcher.BeginInvoke(Rebuild); };
