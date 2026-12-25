@@ -214,6 +214,8 @@ static class RenderTest
             Check("no checksum", Updater.Read(J("v0.2.0", "zeithub.panny-setup-0.2.0.exe", good, null), v) == null);
             Check("another address", Updater.Read(J("v0.2.0", "zeithub.panny-setup-0.2.0.exe", "https://example.com/s.exe", "sha256:ab"), v) == null);
             await Updater.Check(); Log("real GitHub: " + Updater.Status);
+            Updater.Pretend(root + "limit/", ""); Check("limit is not an answer", !await Updater.Check()); Log("limit: " + Updater.Status);
+            Updater.Pretend(root + "facts/", ""); Check("the file of the release is enough", await Updater.Check() && Updater.Found?.Version == new Version(9, 9, 9));
             Updater.Pretend(root + "none/", ""); await Updater.Check(); Log("no server: " + Updater.Status);
             Updater.Pretend(root + "bad/", ""); await Updater.Check(); await Updater.Install(); Log("damaged: " + Updater.Status + " note " + File.Exists(Path.Combine(Config.Dir, "update.txt")));
             Updater.Pretend(root + "broken/", ""); await Updater.Check(); await Updater.Install(); Log("setup fails: " + Updater.Status + " note " + File.Exists(Path.Combine(Config.Dir, "update.txt")));

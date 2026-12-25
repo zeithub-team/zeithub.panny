@@ -28,4 +28,8 @@ foreach ($f in "$tmp\zeithub.panny-setup.exe", $zip) { $i = [IO.File]::OpenRead(
 $len = [BitConverter]::GetBytes([long](Get-Item $zip).Length); $o.Write($len, 0, 8)
 $mark = [Text.Encoding]::ASCII.GetBytes('PANNYZIP'); $o.Write($mark, 0, 8)
 $o.Dispose()
-Get-Item $exe, $setup | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB)}}
+# what the update check reads (Updater.Facts): it belongs to the files of every release
+$name = Split-Path $setup -Leaf; $repo = 'https://github.com/zeithub-team/zeithub.panny/releases'
+$facts = [ordered]@{ tag_name = "v$ver"; html_url = "$repo/tag/v$ver"; assets = @([ordered]@{ name = $name; browser_download_url = "$repo/download/v$ver/$name"; size = (Get-Item $setup).Length; digest = 'sha256:' + (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower() }) }
+[IO.File]::WriteAllText("$dir\latest.json", ($facts | ConvertTo-Json -Depth 4))
+Get-Item $exe, $setup, "$dir\latest.json" | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB)}}

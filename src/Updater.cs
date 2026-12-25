@@ -15,6 +15,8 @@ static class Updater
 
     const string Repo = "zeithub-team/zeithub.panny";
     static string Api = $"https://api.github.com/repos/{Repo}/releases/latest";
+    /// <summary>The same facts as a file of the release (publish.ps1 writes it): the API answers only 60 times an hour for one address, and many people may share that.</summary>
+    static string Facts = $"https://github.com/{Repo}/releases/latest/download/latest.json";
     static string Files = $"https://github.com/{Repo}/releases/download/";
     static string Extra = "";
     static bool _installed;
@@ -37,7 +39,7 @@ static class Updater
 
 #if DEBUG
     /// <summary>A stand-in for GitHub and an installation in a test folder.</summary>
-    public static void Pretend(string root, string setupArgs) { Api = root + "latest"; Files = root; Extra = " " + setupArgs; _installed = true; First = Beat = TimeSpan.FromSeconds(1); Away = TimeSpan.Zero; }
+    public static void Pretend(string root, string setupArgs) { Api = root + "latest"; Facts = root + "latest.json"; Files = root; Extra = " " + setupArgs; _installed = true; First = Beat = TimeSpan.FromSeconds(1); Away = TimeSpan.Zero; }
 #endif
 
     /// <summary>Put there by the setup: it can bring the program up to date. A copy that was only unpacked somewhere is the user's to replace.</summary>
@@ -63,7 +65,7 @@ static class Updater
         t.Tick += async (_, _) =>
         {
             if (mode() == Updates.Off || Busy) return;
-            if (DateTime.UtcNow >= next) { next = DateTime.UtcNow.AddHours(6); await Check(true); }
+            if (DateTime.UtcNow >= next) { next = DateTime.UtcNow + (await Check(true) ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(30)); }
             if (Found is not { } f || Busy) return;
             var v = f.Version.ToString();
             if (mode() == Updates.Auto && Installed && Failed != v) { if (Native.Idle >= Away) await Install(); }
@@ -80,24 +82,36 @@ static class Updater
         set { try { if (value == "") File.Delete(FailedNote); else File.WriteAllText(FailedNote, value); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { App.Log(e); } }
     }
 
-    /// <param name="quiet">By itself: no network is not worth a word.</param>
-    public static async Task Check(bool quiet = false)
+    static async Task<Release?> Ask()
     {
-        if (Busy) return;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try { return Read(await Http.GetStringAsync(Facts, stop.Token), Current); }
+        catch (Exception e) when (e is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException) { return Read(await Http.GetStringAsync(Api, stop.Token), Current); }
+    }
+
+    /// <summary>False when there was no answer.</summary>
+    /// <param name="quiet">By itself: no network is not worth a word.</param>
+    public static async Task<bool> Check(bool quiet = false)
+    {
+        if (Busy) return true;
+        bool ok = false;
         Busy = true;
         if (!quiet) Say(Loc.T("Проверяю…", "Checking…"));
         try
         {
-            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            Found = Read(await Http.GetStringAsync(Api, stop.Token), Current);
+            Found = await Ask();
+            ok = true;
             Status = Found == null ? Loc.T("Стоит последняя версия", "This is the latest version") : Loc.T($"Есть версия {Found.Version}", $"Version {Found.Version} is available");
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
-            if (!quiet) { App.Log(e); Status = Loc.T("Не получилось проверить. Нет связи с GitHub?", "Could not check. Is GitHub reachable?"); }
+            if (!quiet) { App.Log(e); Status = e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests }
+                ? Loc.T("GitHub просит подождать: слишком много запросов с твоего адреса. Попробуй через час", "GitHub asks to wait: too many requests from your address. Try again in an hour")
+                : Loc.T("Не получилось проверить. Нет связи с GitHub?", "Could not check. Is GitHub reachable?"); }
         }
         finally { Busy = false; }
         Changed?.Invoke();
+        return ok;
     }
 
     /// <summary>The setup of a newer release, or null. Only files of our own releases, and only with a checksum.</summary>
